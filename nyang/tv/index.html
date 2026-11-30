@@ -3871,14 +3871,18 @@ function createAquarium() {
     });
   });
   fishBump.colorSpace = THREE.NoColorSpace;
+  const NXB = 20, bodyProf = new Float32Array((NXB + 1) * 6 * 4);   // per species, per body ring: top and bottom of the painted body
   const fishAtlas = tex(1536, 512, (g) => {
     g.scale(2, 2);
+    const maskC = document.createElement('canvas'); maskC.width = g.canvas.width; maskC.height = g.canvas.height;
+    const mg = maskC.getContext('2d');
     const cell = (i, draw) => { g.save(); g.translate((i % 3) * 256, Math.floor(i / 3) * 128); draw(); g.restore(); };
     const body = (path, cols, belly) => {   // fill a body outline with a top-to-belly gradient and soft edge shading
       const gr = g.createLinearGradient(0, 20, 0, 110); cols.forEach((c, k) => gr.addColorStop(k / (cols.length - 1), c));
       g.fillStyle = gr; g.fill(path);
       if (belly) { g.save(); g.clip(path); g.fillStyle = belly; g.globalAlpha = 0.35; g.beginPath(); g.ellipse(150, 100, 90, 24, 0, 0, 7); g.fill(); g.restore(); }
       g.strokeStyle = 'rgba(0,0,0,0.25)'; g.lineWidth = 2; g.stroke(path);
+      mg.setTransform(g.getTransform()); mg.fillStyle = mg.strokeStyle = '#fff'; mg.lineWidth = 2; mg.fill(path); mg.stroke(path);
     };
     const eye = (x, y, r) => { g.fillStyle = '#fff'; g.beginPath(); g.arc(x, y, r, 0, 7); g.fill(); g.fillStyle = '#111'; g.beginPath(); g.arc(x + r * 0.15, y, r * 0.6, 0, 7); g.fill(); };
     const gill = (x, y, r, p) => { g.save(); g.clip(p); g.strokeStyle = 'rgba(0,0,0,0.28)'; g.lineWidth = 1.6; g.beginPath(); g.arc(x + r * 1.2, y + r * 0.8, r * 3.4, Math.PI * 0.62, Math.PI * 1.3); g.stroke(); g.restore(); };
@@ -3911,7 +3915,7 @@ function createAquarium() {
       const fn = new Path2D(); fn.moveTo(80, 40); fn.quadraticCurveTo(122, -6, 164, 34); fn.lineTo(80, 88); fn.moveTo(80, 88); fn.quadraticCurveTo(118, 138, 150, 96); fn.lineTo(80, 40); g.fillStyle = '#ffcc00'; g.fill(fn);
       const p = oval(56, 214, 12, 116, 64); body(p, ['#fff04a', '#ffd400', '#f0b800'], '#fff6a0');
       g.fillStyle = '#ffffff'; g.beginPath(); g.ellipse(70, 64, 6, 3, 0, 0, 7); g.fill();
-      gill(186, 50, 7, p); eye(186, 50, 7); g.fillStyle = '#e8a800'; g.beginPath(); g.moveTo(214, 64); g.lineTo(230, 58); g.lineTo(230, 70); g.fill();
+      gill(186, 50, 7, p); eye(186, 50, 7);
     });
     cell(3, () => {   // angelfish: a tall silver body with dark vertical bars and long trailing fins
       const fins = new Path2D(); fins.moveTo(120, 40); fins.lineTo(70, -4); fins.lineTo(150, 44); fins.moveTo(120, 88); fins.lineTo(70, 132); fins.lineTo(150, 84);
@@ -3932,7 +3936,6 @@ function createAquarium() {
       g.fillStyle = '#121212'; g.fillRect(180, 0, 14, 128);
       g.fillStyle = '#111'; g.beginPath(); g.arc(84, 46, 9, 0, 7); g.fill(); g.strokeStyle = '#fff'; g.lineWidth = 3; g.stroke();
       g.restore(); eye(198, 56, 5);
-      g.fillStyle = '#f0d9b0'; g.beginPath(); g.moveTo(212, 58); g.lineTo(232, 60); g.lineTo(212, 66); g.fill();
     });
     cell(5, () => {   // blue-green chromis: small, schooling, with a forked tail
       tail(50, 64, 24, '#58c8e8', true);
@@ -3949,16 +3952,25 @@ function createAquarium() {
     const blur = document.createElement('canvas'); blur.width = Wc / 2; blur.height = Hc / 2;
     const bg = blur.getContext('2d'); bg.filter = 'blur(1.5px)'; bg.drawImage(cv, 0, 0, blur.width, blur.height);
     const bd = bg.getImageData(0, 0, blur.width, blur.height).data, img = g.getImageData(0, 0, Wc, Hc), d = img.data;
-    const sb = fishBump.image.getContext('2d').getImageData(0, 0, 768, 256).data;
+    const sb = fishBump.image.getContext('2d').getImageData(0, 0, 768, 256).data, md = mg.getImageData(0, 0, Wc, Hc).data;
+    // read the body's top and bottom edge at each ring position, so the 3D body matches the painting exactly
+    SP.forEach((S, ci) => {
+      for (let i = 0; i <= NXB; i++) {
+        const px = Math.round(((ci % 3) * 256 + S.x0 + (S.x1 - S.x0) * Math.min(0.995, Math.max(0.005, i / NXB))) * k2);
+        let top = -1, bot = -1;
+        for (let py = 0; py < 128 * k2; py++) { const yy = Math.floor(ci / 3) * 128 * k2 + py; if (md[(yy * Wc + px) * 4 + 3] > 128) { if (top < 0) top = py; bot = py; } }
+        const o = (ci * (NXB + 1) + i) * 4;
+        if (top < 0) { bodyProf[o] = bodyProf[o + 1] = 0; continue; }
+        bodyProf[o] = (64 - top / k2) / 256; bodyProf[o + 1] = (64 - (bot + 1) / k2) / 256;
+      }
+    });
     for (let y = 0; y < Hc; y++) for (let x = 0; x < Wc; x++) {
       const o = (y * Wc + x) * 4; if (d[o + 3] === 0) continue;
       const ci = Math.floor(x / (256 * k2)) + 3 * Math.floor(y / (128 * k2)), S = SP[ci];
-      const px = (x / k2) % 256, py = (y / k2) % 128, cx = (S.x0 + S.x1) / 2, rx = (S.x1 - S.x0) / 2 * 0.97, ry = S.hh * 0.95;
-      const ex = (px - cx) / rx, ey = (py - 64) / ry;
-      if (px > S.eye[0] - S.eye[2] * 2.4) continue;   // head and snout: solid, never fin
-      if (ex * ex + ey * ey < 1 && px > S.x0 + 2) {   // body: bake the scale relief into the colour as well
+      const px = (x / k2) % 256, py = (y / k2) % 128, cx = (S.x0 + S.x1) / 2;
+      if (md[o + 3] > 128) {   // body: fully opaque, with the scale relief baked into the colour
         const k = 0.72 + 0.56 * sb[(Math.floor(y / k2) * 768 + Math.floor(x / k2)) * 4] / 255;
-        d[o] = Math.min(255, d[o] * k); d[o + 1] = Math.min(255, d[o + 1] * k); d[o + 2] = Math.min(255, d[o + 2] * k);
+        d[o] = Math.min(255, d[o] * k); d[o + 1] = Math.min(255, d[o + 1] * k); d[o + 2] = Math.min(255, d[o + 2] * k); d[o + 3] = 255;
         continue;
       }
       const ox = px < S.x0 + 6 ? S.x0 + 14 : cx + 24, ang = Math.atan2(py - 64, px - ox), dist = Math.hypot(px - ox, py - 64);
@@ -3975,12 +3987,12 @@ function createAquarium() {
   const prof = t => Math.pow(Math.sin(Math.PI * Math.min(1, t)), t > 0.5 ? 0.6 : 0.75) * (t < 0.08 ? t / 0.08 * 0.6 + 0.4 : 1);
   const fishGeo = (() => {
     // body: unit lathe-like shape, x from -0.5 (tail end of the body) to 0.5 (snout), y ±0.5, z thickness
-    const NX = 20, NA = 14, P = [], N = [], F = [], I = [];
+    const NX = NXB, NA = 14, P = [], N = [], F = [], I = [];
     for (let i = 0; i <= NX; i++) {
       const t = i / NX, x = t - 0.5, pr = prof(t);
       for (let j = 0; j <= NA; j++) {
         const a = j / NA * Math.PI * 2, cy = Math.cos(a), cz = Math.sin(a);
-        P.push(x, cy * 0.5 * pr, cz * 0.16 * pr); N.push(0, cy, cz * 2.2); F.push(0);
+        P.push(x, cy, cz); N.push(0, cy, cz); F.push(0);
       }
     }
     for (let i = 0; i < NX; i++) for (let j = 0; j < NA; j++) { const a = i * (NA + 1) + j, b = a + NA + 1; I.push(a, a + 1, b, b, a + 1, b + 1); }
@@ -4020,17 +4032,19 @@ function createAquarium() {
   [aPh, aAmp, aTurn].forEach(a => a.setUsage(THREE.DynamicDrawUsage));
   fishGeo.setAttribute('aSp', aSp); fishGeo.setAttribute('aPh', aPh); fishGeo.setAttribute('aAmp', aAmp); fishGeo.setAttribute('aTurn', aTurn);
   const spU = { value: SP.map(s => new THREE.Vector4(s.x0 / 256 - 0.5, s.x1 / 256 - 0.5, s.hh / 256, s.th)) };
-  const eyeU = { value: SP.map(s => {
-    const ex = s.eye[0] / 256 - 0.5, ey = (64 - s.eye[1]) / 256, sx0 = s.x0 / 256 - 0.5, sx1 = s.x1 / 256 - 0.5, hh = s.hh / 256;
-    const pr = prof((ex - sx0) / (sx1 - sx0)), yr = 0.92 * hh * pr, zr = 0.32 * hh * pr * s.th;
-    return new THREE.Vector4(ex, ey, s.eye[2] / 256 * 0.85, zr * Math.sqrt(Math.max(0, 1 - (ey / yr) ** 2)) * 0.92);
+  const profTex = new THREE.DataTexture(bodyProf, NXB + 1, 6, THREE.RGBAFormat, THREE.FloatType); profTex.needsUpdate = true;
+  const eyeU = { value: SP.map((s, ci) => {
+    const ex = s.eye[0] / 256 - 0.5, ey = (64 - s.eye[1]) / 256;
+    const i = Math.round((s.eye[0] - s.x0) / (s.x1 - s.x0) * NXB), o = (ci * (NXB + 1) + i) * 4;
+    const yc = (bodyProf[o] + bodyProf[o + 1]) / 2, yr = (bodyProf[o] - bodyProf[o + 1]) / 2, zr = yr * 0.36 * s.th;
+    return new THREE.Vector4(ex, ey, s.eye[2] / 256 * 0.85, zr * Math.sqrt(Math.max(0, 1 - ((ey - yc) / yr) ** 2)) * 0.95);
   }) };
   const finU = { value: SP.map(s => new THREE.Vector2(s.fin[0] / 256, 1 - s.fin[1] / 128)) };
   function fishMaterial(blend) {
     const m = new THREE.MeshStandardMaterial({ map: fishAtlas, bumpMap: Q.low ? null : fishBump, bumpScale: 1.4, roughness: 0.3, metalness: 0.06, side: THREE.DoubleSide,
       transparent: blend, depthWrite: !blend });
     m.userData.patch = sh => {
-      sh.uniforms.uSp = spU; sh.uniforms.uEye = eyeU; sh.uniforms.uFinS = finU;
+      sh.uniforms.uSp = spU; sh.uniforms.uEye = eyeU; sh.uniforms.uFinS = finU; sh.uniforms.uProf = { value: profTex };
       sh.vertexShader = sh.vertexShader
         .replace('#include <beginnormal_vertex>', `
           int si = int(aSp + 0.5); vec4 sp = uSp[si];
@@ -4041,8 +4055,13 @@ function createAquarium() {
           vFinInfo = vec3(aFin, 0.0, 0.0);
           if (aFin < 0.5) {
             // body: stretch the unit shape over this species' painted body; deep-bodied species are flatter
-            fp = vec3(mix(sp.x, sp.y, position.x + 0.5), position.y * sp.z * 2.0 * 0.92, position.z * sp.z * 2.0 * sp.w);
-            objectNormal = normalize(vec3(normal.x, normal.y / (sp.z * 2.0), normal.z / (sp.z * 2.0 * sp.w)));
+            // body: each ring takes the painted body's top and bottom at that point, so the 3D silhouette is the painting's
+            int ci = int(floor((position.x + 0.5) * ${NXB}.0 + 0.5));
+            vec2 pr = texelFetch(uProf, ivec2(ci, si), 0).xy, prA = texelFetch(uProf, ivec2(max(ci - 1, 0), si), 0).xy, prB = texelFetch(uProf, ivec2(min(ci + 1, ${NXB}), si), 0).xy;
+            float yc = (pr.x + pr.y) * 0.5, yr = max((pr.x - pr.y) * 0.5, 0.002), zk = 0.36 * sp.w;
+            float dxr = bodyLen / ${NXB}.0, dr = ((prB.x - prB.y) - (prA.x - prA.y)) * 0.5 / (2.0 * dxr);
+            fp = vec3(mix(sp.x, sp.y, position.x + 0.5), yc + position.y * yr, position.z * yr * zk);
+            objectNormal = normalize(vec3(-dr * 0.8, position.y, position.z / zk));
             fuv = vec2(fp.x + 0.5, fp.y * 2.0 + 0.5);
           } else if (aFin < 1.5) {
             fuv = vec2(fp.x + 0.5, fp.y * 2.0 + 0.5);
@@ -4097,17 +4116,18 @@ function createAquarium() {
           #ifdef USE_BUMPMAP
           vBumpMapUv = vFishUv;
           #endif`);
-      sh.vertexShader = 'attribute float aSp; attribute float aPh; attribute float aAmp; attribute float aTurn; attribute float aFin; uniform vec4 uSp[6]; uniform vec4 uEye[6]; uniform vec2 uFinS[6]; varying vec2 vFishUv; varying vec3 vFinInfo;\n' + sh.vertexShader;
+      sh.vertexShader = 'attribute float aSp; attribute float aPh; attribute float aAmp; attribute float aTurn; attribute float aFin; uniform vec4 uSp[6]; uniform vec4 uEye[6]; uniform sampler2D uProf; uniform vec2 uFinS[6]; varying vec2 vFishUv; varying vec3 vFinInfo;\n' + sh.vertexShader;
       sh.fragmentShader = 'varying vec2 vFishUv; varying vec3 vFinInfo;\n' + sh.fragmentShader
         .replace('#include <alphatest_fragment>', `
           float fa = diffuseColor.a;
           if (vFinInfo.x > 1.5 && vFinInfo.x < 2.5) fa = min(fa, 0.85) * mix(0.9, 0.3, vFinInfo.y) * (0.75 + 0.25 * cos(vFinInfo.z * 40.0));
           bool solid = vFinInfo.x < 0.5 || (vFinInfo.x > 2.5 && vFinInfo.x < 3.5);
-          ${blend ? 'if (solid || fa >= 0.9 || fa < 0.03) discard;' : 'if (solid ? fa < 0.5 : fa < 0.9) discard; fa = 1.0;'}
+          ${blend ? 'if (solid || fa >= 0.9 || fa < 0.03) discard;' : 'if (!solid || fa < 0.5) discard; fa = 1.0;'}
           diffuseColor.a = fa;`)
         .replace('#include <roughnessmap_fragment>', '#include <roughnessmap_fragment>\n if (vFinInfo.x > 2.5 && vFinInfo.x < 3.5) roughnessFactor = 0.05;');
     };
     addReefCaustics(m, timeU, 0.6);
+    m.profTex = profTex;   // so the toy's teardown frees it
     return m;
   }
   const fishMesh = new THREE.InstancedMesh(fishGeo, fishMaterial(false), FMAX); fishMesh.frustumCulled = false; scene.add(fishMesh);
@@ -4161,6 +4181,11 @@ function createAquarium() {
     des.copy(f.tgt).sub(f.p); const dl = des.length();
     const sp = f.speed * (f.flee > 0 ? 3 : food ? 1.5 : 1) * thrust;
     if (dl > 0.01) des.multiplyScalar(Math.min(sp, dl * 1.2) / dl);
+    for (const o of fish) {
+      if (o === f) continue;
+      tv.copy(f.p).sub(o.p); const d = tv.length(), R = (f.len + o.len) * (f.leader && o.leader ? 0.45 : 0.6);
+      if (d < R && d > 1e-4) { des.addScaledVector(tv.normalize(), (R - d) / R * f.speed * 2.5); if (f.flee <= 0) f.v.addScaledVector(tv, (R - d) * dt * 2); }
+    }
     for (const c of colliders) {
       tv.copy(f.p).sub(c.c); const d = tv.length(), R = c.r + f.len * 0.6;
       if (d < R + 0.8) des.addScaledVector(tv.normalize(), (R + 0.8 - d) * 2.2);
