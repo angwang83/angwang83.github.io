@@ -4136,7 +4136,7 @@ function createAquarium() {
   const finMesh = new THREE.InstancedMesh(finGeo, fishMaterial(true), FMAX); finMesh.frustumCulled = false; finMesh.instanceMatrix = fishMesh.instanceMatrix; finMesh.renderOrder = 4; scene.add(finMesh);
 
   // ---------- fish behaviour: bursts of tail beats and glides, each species at its own depth; they keep
-  // off the reef, the chromis school, and everyone flees a tap and comes for food ----------
+  // off the reef, the chromis school, and everyone flees a tap ----------
   const fish = [];
   const B = { x: 11, yMin: FLOOR + 0.9, yMax: SURF - 1.4, zMin: -6.5, zMax: 3.4 };
   function addFish(sp, leader = null) {
@@ -4155,22 +4155,12 @@ function createAquarium() {
   function pickTarget(f) { const b = SP[f.sp].band; f.tgt.set(rand(-B.x + 1, B.x - 1), B.yMin + (B.yMax - B.yMin) * rand(b[0], b[1]), rand(B.zMin, B.zMax)); f.tT = rand(5, 11); }
   fish.forEach(pickTarget);
 
-  const FMX = 48, fPos = new Float32Array(FMX * 3), flakes = [];
-  const fGeo = new THREE.BufferGeometry(); fGeo.setAttribute('position', new THREE.BufferAttribute(fPos, 3).setUsage(THREE.DynamicDrawUsage));
-  const fPts = new THREE.Points(fGeo, new THREE.ShaderMaterial({
-    uniforms: { uPx: pxU }, transparent: true, depthWrite: false,
-    vertexShader: 'uniform float uPx; void main(){ vec4 mv = modelViewMatrix * vec4(position, 1.0); gl_PointSize = 0.18 * uPx / -mv.z; gl_Position = projectionMatrix * mv; }',
-    fragmentShader: 'void main(){ vec2 q = gl_PointCoord * 2.0 - 1.0; if (dot(q, q) > 1.0) discard; gl_FragColor = vec4(0.82, 0.52, 0.26, 0.95); }',
-  }));
-  fPts.frustumCulled = false; scene.add(fPts);
 
   const des = new THREE.Vector3(), tv = new THREE.Vector3(), m4 = new THREE.Matrix4(), sc = new THREE.Vector3(), up = new THREE.Vector3(0, 1, 0), lookM = new THREE.Matrix4(), fwd = new THREE.Vector3(), qInv = new THREE.Quaternion();
   function updateFish(f, dt) {
     f.tT -= dt;
-    let food = null, best = 6;
-    if (!f.leader) for (const fl of flakes) { const d = f.p.distanceTo(tv.set(fl.x, fl.y, fl.z)); if (d < best) { best = d; food = fl; } }
-    if (food) f.tgt.set(food.x, food.y, food.z);
-    else if (f.leader) f.tgt.copy(f.leader.p).add(f.off);
+    const food = false;
+    if (f.leader) f.tgt.copy(f.leader.p).add(f.off);
     else if (f.tT <= 0 || f.p.distanceTo(f.tgt) < 0.8) pickTarget(f);
     // burst and coast: a few strong tail beats, then a glide with the tail almost still
     f.bT -= dt;
@@ -4197,7 +4187,6 @@ function createAquarium() {
     if (f.flee > 0) f.flee -= dt;
     else f.v.lerp(des, Math.min(1, dt * (f.leader ? 1.8 : busy || f.burst ? 1.2 : 0.45)));   // gliding: slow to change
     f.p.addScaledVector(f.v, dt);
-    if (food && best < f.len * 0.4) { flakes.splice(flakes.indexOf(food), 1); Snd.plip(0.22); }
     // face along the velocity, with a little pitch, turning smoothly
     const spd = f.v.length();
     if (spd > 0.05) {
@@ -4229,13 +4218,9 @@ function createAquarium() {
     for (let k = bubbles.length - 1; k >= 0; k--) { const b = bubbles[k]; b.y += b.vy * dt; b.ph += dt * 5; b.x += Math.sin(b.ph * b.w) * dt * 0.25; if (b.y > SURF) bubbles.splice(k, 1); }
     for (const b of bubbles) { bPos[n * 3] = b.x; bPos[n * 3 + 1] = b.y; bPos[n * 3 + 2] = b.z; bSize[n] = b.r * 2; n++; }
     bGeo.setDrawRange(0, n); bGeo.attributes.position.needsUpdate = bGeo.attributes.aSize.needsUpdate = true;
-    let m = 0;
-    for (let k = flakes.length - 1; k >= 0; k--) { const fl = flakes[k]; fl.y -= dt * 0.32; fl.x += Math.sin(time * 2 + fl.s) * dt * 0.1; if (fl.y < groundY(fl.x, fl.z) + 0.05) flakes.splice(k, 1); }
-    for (const fl of flakes) { fPos[m * 3] = fl.x; fPos[m * 3 + 1] = fl.y; fPos[m * 3 + 2] = fl.z; m++; }
-    fGeo.setDrawRange(0, m); fGeo.attributes.position.needsUpdate = true;
   }
-  // ---------- touch: fish near the tap (on screen) dart away; a tap in open water drops food ----------
-  const ray = new THREE.Raycaster(), ndc = new THREE.Vector2(), plane = new THREE.Plane(new THREE.Vector3(0, 0, 1), 0), hit = new THREE.Vector3();
+  // ---------- touch: fish near the tap (on screen) dart away ----------
+  const ray = new THREE.Raycaster(), ndc = new THREE.Vector2();
   function touch(x, y, move) {
     const md = Math.min(W, H); let scared = 0;
     ndc.set(x / W * 2 - 1, 1 - y / H * 2); ray.setFromCamera(ndc, cam);
@@ -4247,17 +4232,11 @@ function createAquarium() {
         f.v.copy(tv.normalize()).multiplyScalar(f.speed * 3.2); f.flee = rand(0.6, 1.1); scared++;
       }
     }
-    if (move) return;
-    if (scared) { Snd.plip(0.5); return; }
-    if (ray.ray.intersectPlane(plane, hit) && flakes.length < FMX - 6) {
-      for (let k = 0; k < 6; k++) flakes.push({ x: hit.x + rand(-0.4, 0.4), y: SURF - 0.6 - rand(0, 0.3), z: rand(-0.6, 0.6), s: Math.random() * 6 });
-      Snd.plip(0.35);
-    }
+    if (!move && scared) Snd.plip(0.5);
   }
   function resize() { cam.aspect = W / H; cam.updateProjectionMatrix(); pxU.value = H * renderer.getPixelRatio() / (2 * Math.tan(THREE.MathUtils.degToRad(cam.fov / 2))); }
   resize();
   const autoTarget = () => {
-    if (Math.random() < 0.3) return { x: rand(0.25, 0.75) * W, y: rand(0.2, 0.45) * H, ok: true };   // feeding time
     const f = fish[Math.floor(Math.random() * fish.length)], s = toScreen(f.p, cam);
     return { x: s.x, y: s.y, ok: true };
   };
