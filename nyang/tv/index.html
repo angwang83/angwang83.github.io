@@ -3519,6 +3519,8 @@ function addReefCaustics(mat, timeU, strength, extraVS = '', extraVSBody = '') {
   };
   return mat;
 }
+let aquaZoom = null;
+addEventListener('wheel', e => { if (aquaZoom) aquaZoom(e.deltaY); }, { passive: true });
 function createAquarium() {
   const scene = new THREE.Scene();
   const timeU = { value: 0 };
@@ -3533,9 +3535,12 @@ function createAquarium() {
   function drawCaustics() { const prev = renderer.getRenderTarget(); renderer.setRenderTarget(causRT); renderer.render(causScene, causCam); renderer.setRenderTarget(prev); }
   const FLOOR = -4.2, SURF = 5.2, BACK = -7.5, FRONT = 4.2;
   const WATER = 0x0b4a72;
-  scene.fog = new THREE.Fog(WATER, 9, 30);
+  scene.fog = new THREE.FogExp2(WATER, 0.04);
   const cam = new THREE.PerspectiveCamera(38, W / H, 0.1, 80);
-  cam.position.set(0, 0.6, 15); cam.lookAt(0, -0.4, 0);
+  let camDist = 15;
+  cam.position.set(0, 0.6, camDist); cam.lookAt(0, -0.4, 0);
+  // mouse wheel / trackpad (web preview): move closer to the glass or back
+  aquaZoom = (dy) => { if (current && current.cam === cam) camDist = clamp(camDist + dy * 0.01, 7, 17); };
   scene.add(new THREE.HemisphereLight(0x9fd8ff, 0x24362e, 1.1));
   const sun = new THREE.DirectionalLight(0xe8f7ff, 1.9); sun.position.set(2, 10, 4); scene.add(sun);
 
@@ -3834,9 +3839,38 @@ function createAquarium() {
   const spawnBubble = (x, y, z, r) => { if (bubbles.length < BMAX) bubbles.push({ x, y, z, r, vy: 1 + r * 5 + rand(0, 0.5), ph: Math.random() * 6.28, w: rand(0.6, 1.6) }); };
   let stoneAcc = 0;
 
-  // ---------- fish: one instanced draw. Each is a lit 3D body plus a thin midline sheet that carries the
-  // painted fins and tail; the body bends from the head back to the tail as it swims. ----------
+  // ---------- fish: instanced 3D bodies (species-shaped, flattened sides, tapering stalk), glossy eyes,
+  // translucent ray-finned fins and paired pectoral / pelvic fins. Two draws share the instances: an
+  // opaque pass for bodies and solid paint, and a blended pass for the see-through fin membranes. ----------
   const tex = (w, h, draw) => { const t = canvasTex(w, h, draw); t.anisotropy = 2; return t; };
+  // species outline in the painted cell (pixels of a 256 × 128 cell): body from x0 to x1, half height,
+  // side thickness, eye (x, y, r) and a point inside the dorsal fin whose colour the paired fins borrow
+  const SP = [
+    { x0: 50, x1: 212, hh: 33, th: 1.25, eye: [196, 56, 7], fin: [130, 24], len: 1.15, speed: 1.0, band: [0, 0.45] },   // clownfish
+    { x0: 42, x1: 218, hh: 40, th: 0.8, eye: [200, 52, 7], fin: [130, 18], len: 1.45, speed: 1.15, band: [0.2, 0.9] },   // blue tang
+    { x0: 58, x1: 212, hh: 42, th: 0.7, eye: [186, 50, 7], fin: [140, 18], len: 1.25, speed: 0.9, band: [0.15, 0.75] },  // yellow tang
+    { x0: 72, x1: 210, hh: 45, th: 0.6, eye: [196, 56, 6], fin: [112, 28], len: 1.55, speed: 0.7, band: [0.35, 0.95] },  // angelfish
+    { x0: 58, x1: 212, hh: 37, th: 0.7, eye: [198, 56, 5], fin: [130, 18], len: 1.25, speed: 0.95, band: [0.05, 0.55] }, // butterflyfish
+    { x0: 50, x1: 212, hh: 30, th: 1.15, eye: [192, 56, 9], fin: [125, 28], len: 0.55, speed: 1.35, band: [0.55, 1.0] }, // chromis
+  ];
+  // bump map: rows of small overlapping scales over each body and the gill-cover groove
+  const fishBump = canvasTex(768, 256, (g) => {
+    g.fillStyle = '#808080'; g.fillRect(0, 0, 768, 256);
+    SP.forEach((S, i) => {
+      const ox = (i % 3) * 256, oy = Math.floor(i / 3) * 128, cx = (S.x0 + S.x1) / 2;
+      g.save(); g.translate(ox, oy); g.beginPath(); g.ellipse(cx, 64, (S.x1 - S.x0) / 2, S.hh, 0, 0, 7); g.clip();
+      const sz = i === 5 ? 3 : 4.2;
+      for (let y = 0; y < 128 + sz; y += sz * 0.9) for (let x = (Math.round(y / (sz * 0.9)) % 2) * sz; x < 256; x += sz * 2) {
+        const gr = g.createRadialGradient(x, y, 0, x, y, sz * 1.1); gr.addColorStop(0, '#9a9a9a'); gr.addColorStop(0.75, '#8a8a8a'); gr.addColorStop(1, '#5c5c5c');
+        g.fillStyle = gr; g.beginPath(); g.arc(x, y, sz * 1.1, -Math.PI / 2, Math.PI / 2); g.fill();
+      }
+      const [ex, ey, er] = S.eye;
+      g.strokeStyle = '#3a3a3a'; g.lineWidth = 2; g.beginPath(); g.arc(ex + er * 1.2, ey + er * 0.8, er * 3.4, Math.PI * 0.62, Math.PI * 1.3); g.stroke();
+      g.fillStyle = '#909090'; g.beginPath(); g.arc(ex, ey, er * 1.3, 0, 7); g.fill();   // smooth around the eye
+      g.restore();
+    });
+  });
+  fishBump.colorSpace = THREE.NoColorSpace;
   const fishAtlas = tex(1536, 512, (g) => {
     g.scale(2, 2);
     const cell = (i, draw) => { g.save(); g.translate((i % 3) * 256, Math.floor(i / 3) * 128); draw(); g.restore(); };
@@ -3846,45 +3880,51 @@ function createAquarium() {
       if (belly) { g.save(); g.clip(path); g.fillStyle = belly; g.globalAlpha = 0.35; g.beginPath(); g.ellipse(150, 100, 90, 24, 0, 0, 7); g.fill(); g.restore(); }
       g.strokeStyle = 'rgba(0,0,0,0.25)'; g.lineWidth = 2; g.stroke(path);
     };
-    const eye = (x, y, r) => { g.fillStyle = '#fff'; g.beginPath(); g.arc(x, y, r, 0, 7); g.fill(); g.fillStyle = '#111'; g.beginPath(); g.arc(x + r * 0.15, y, r * 0.6, 0, 7); g.fill(); g.fillStyle = '#fff'; g.beginPath(); g.arc(x + r * 0.35, y - r * 0.3, r * 0.22, 0, 7); g.fill(); };
+    const eye = (x, y, r) => { g.fillStyle = '#fff'; g.beginPath(); g.arc(x, y, r, 0, 7); g.fill(); g.fillStyle = '#111'; g.beginPath(); g.arc(x + r * 0.15, y, r * 0.6, 0, 7); g.fill(); };
+    const gill = (x, y, r) => { g.strokeStyle = 'rgba(0,0,0,0.28)'; g.lineWidth = 1.6; g.beginPath(); g.arc(x + r * 1.2, y + r * 0.8, r * 3.4, Math.PI * 0.62, Math.PI * 1.3); g.stroke(); };
     const oval = (x0, x1, top, bot, mid) => { const p = new Path2D(); p.moveTo(x1, mid); p.bezierCurveTo(x1 - 20, top, x0 + 40, top, x0, mid); p.bezierCurveTo(x0 + 40, bot, x1 - 20, bot, x1, mid); return p; };
     const tail = (x, y, h, col, fork) => { const p = new Path2D(); p.moveTo(x + 18, y); p.lineTo(x - 22, y - h); p.quadraticCurveTo(x - (fork ? 6 : 14), y, x - 22, y + h); p.closePath(); g.fillStyle = col; g.fill(p); g.strokeStyle = 'rgba(0,0,0,0.2)'; g.stroke(p); };
-    // clownfish: orange with three white bands edged in black
-    cell(0, () => {
+    // dorsal (up) or anal (down) fin standing on the body edge, from xa to xb
+    const fin = (xa, xb, base, h, col, edge) => {
+      const s = h > 0 ? -1 : 1, p = new Path2D(), rim = new Path2D(), inner = base - s * 8;   // the base reaches well into the body
+      rim.moveTo(xa, base); rim.quadraticCurveTo(xa + (xb - xa) * 0.3, base + s * Math.abs(h) * 1.25, xb - (xb - xa) * 0.15, base + s * Math.abs(h) * 0.7); rim.lineTo(xb, base);
+      p.addPath(rim); p.lineTo(xb, inner); p.lineTo(xa, inner); p.closePath();
+      g.fillStyle = col; g.fill(p); if (edge) { g.strokeStyle = edge; g.lineWidth = 2; g.stroke(rim); }
+    };
+    cell(0, () => {   // clownfish: orange with three white bands edged in black
       tail(52, 64, 24, '#f27a1a', false);
+      fin(78, 192, 38, 20, '#f07018', '#111'); fin(92, 150, 90, -15, '#f07018', '#111');
       const p = oval(48, 214, 22, 106, 64); body(p, ['#ff9a3a', '#f36b12', '#e6560c'], '#ffd2a0');
       g.save(); g.clip(p);
       for (const [x, w] of [[86, 16], [134, 18], [182, 14]]) { g.fillStyle = '#111'; g.fillRect(x - w / 2 - 4, 0, w + 8, 128); g.fillStyle = '#fbfbf6'; g.fillRect(x - w / 2, 0, w, 128); }
-      g.restore(); eye(196, 56, 7);
+      g.restore(); gill(196, 56, 7); eye(196, 56, 7);
     });
-    // blue tang: royal blue, a black palette mark and a yellow tail
-    cell(1, () => {
+    cell(1, () => {   // blue tang: royal blue, a black palette mark and a yellow tail
       tail(44, 64, 30, '#ffd23a', true);
+      fin(62, 206, 30, 15, '#1d48b4', '#0c1430'); fin(70, 186, 96, -13, '#1d48b4', '#0c1430');
       const p = oval(40, 220, 14, 114, 62); body(p, ['#2f6fe0', '#1c4fc2', '#173f9c'], '#7fb0ff');
       g.save(); g.clip(p); g.fillStyle = '#0c1430'; g.beginPath(); g.moveTo(60, 50); g.bezierCurveTo(110, 18, 170, 30, 200, 52); g.bezierCurveTo(160, 44, 120, 60, 92, 80); g.bezierCurveTo(130, 80, 150, 96, 120, 100); g.bezierCurveTo(90, 96, 70, 76, 60, 50); g.fill(); g.restore();
-      eye(200, 52, 7);
+      gill(200, 52, 7); eye(200, 52, 7);
     });
-    // yellow tang: a bright yellow disc with a long dorsal fin
-    cell(2, () => {
+    cell(2, () => {   // yellow tang: a bright yellow disc with a tall dorsal and anal fin
       tail(56, 64, 26, '#ffd400', false);
-      const fin = new Path2D(); fin.moveTo(80, 40); fin.quadraticCurveTo(140, -6, 196, 34); fin.lineTo(80, 88); fin.moveTo(80, 88); fin.quadraticCurveTo(140, 138, 196, 96); fin.lineTo(80, 40); g.fillStyle = '#ffcc00'; g.fill(fin);
+      const fn = new Path2D(); fn.moveTo(80, 40); fn.quadraticCurveTo(140, -6, 196, 34); fn.lineTo(80, 88); fn.moveTo(80, 88); fn.quadraticCurveTo(140, 138, 196, 96); fn.lineTo(80, 40); g.fillStyle = '#ffcc00'; g.fill(fn);
       const p = oval(56, 214, 12, 116, 64); body(p, ['#fff04a', '#ffd400', '#f0b800'], '#fff6a0');
       g.fillStyle = '#ffffff'; g.beginPath(); g.ellipse(70, 64, 6, 3, 0, 0, 7); g.fill();
-      eye(186, 50, 7); g.fillStyle = '#e8a800'; g.beginPath(); g.moveTo(214, 64); g.lineTo(230, 58); g.lineTo(230, 70); g.fill();
+      gill(186, 50, 7); eye(186, 50, 7); g.fillStyle = '#e8a800'; g.beginPath(); g.moveTo(214, 64); g.lineTo(230, 58); g.lineTo(230, 70); g.fill();
     });
-    // angelfish: a tall silver body with dark vertical bars and long trailing fins
-    cell(3, () => {
+    cell(3, () => {   // angelfish: a tall silver body with dark vertical bars and long trailing fins
       const fins = new Path2D(); fins.moveTo(120, 40); fins.lineTo(70, -4); fins.lineTo(150, 44); fins.moveTo(120, 88); fins.lineTo(70, 132); fins.lineTo(150, 84);
       g.fillStyle = 'rgba(220,225,235,0.9)'; g.fill(fins); g.strokeStyle = '#2b2b33'; g.lineWidth = 3; g.stroke(fins);
       tail(70, 64, 22, 'rgba(225,230,240,0.85)', false);
       const p = new Path2D(); p.moveTo(212, 64); p.bezierCurveTo(196, 8, 110, 10, 70, 64); p.bezierCurveTo(110, 118, 196, 120, 212, 64);
       body(p, ['#f4f6fa', '#dfe3ea', '#c7ccd6']);
       g.save(); g.clip(p); g.fillStyle = 'rgba(25,25,30,0.85)'; for (const x of [96, 136, 176]) g.fillRect(x - 6, 0, 12, 128); g.restore();
-      eye(196, 56, 6);
+      gill(196, 56, 6); eye(196, 56, 6);
     });
-    // butterflyfish: white and yellow, a black band through the eye and a false eye spot near the tail
-    cell(4, () => {
+    cell(4, () => {   // butterflyfish: white and yellow, a black band through the eye and a false eye spot near the tail
       tail(56, 64, 20, '#ffd84a', false);
+      fin(72, 196, 31, 15, '#ffd23a', 'rgba(120,90,20,0.6)'); fin(84, 176, 94, -14, '#ffd23a', 'rgba(120,90,20,0.6)');
       const p = oval(56, 214, 16, 112, 62); body(p, ['#ffffff', '#fbf6e8', '#ffe27a']);
       g.save(); g.clip(p);
       g.fillStyle = '#ffd23a'; g.fillRect(0, 84, 256, 44); g.fillRect(56, 0, 40, 128);
@@ -3894,127 +3934,204 @@ function createAquarium() {
       g.restore(); eye(198, 56, 5);
       g.fillStyle = '#f0d9b0'; g.beginPath(); g.moveTo(212, 58); g.lineTo(232, 60); g.lineTo(212, 66); g.fill();
     });
-    // blue-green chromis: tiny, schooling, with a forked tail
-    cell(5, () => {
+    cell(5, () => {   // blue-green chromis: small, schooling, with a forked tail
       tail(50, 64, 24, '#58c8e8', true);
+      fin(70, 186, 39, 15, '#4ec4e4'); fin(88, 152, 89, -12, '#4ec4e4');
       const p = oval(48, 214, 26, 102, 64); body(p, ['#8ff0ff', '#3fc6e6', '#2c95c0'], '#d8fbff');
-      eye(192, 56, 9);
+      gill(192, 56, 9); eye(192, 56, 9);
     });
-      g.globalCompositeOperation = 'source-atop';
-    g.strokeStyle = 'rgba(0,0,0,0.10)'; g.lineWidth = 0.8;
-    for (let y = 0; y < 256; y += 5) for (let x = (y / 5) % 2 * 3; x < 768; x += 6) { g.beginPath(); g.arc(x, y, 3.2, 0.2, Math.PI - 0.2); g.stroke(); }
+    // fine speckle over everything painted
+    g.globalCompositeOperation = 'source-atop';
     for (let i = 0; i < 9000; i++) { g.fillStyle = Math.random() < 0.5 ? 'rgba(255,255,255,0.07)' : 'rgba(0,0,0,0.07)'; g.fillRect(Math.random() * 768, Math.random() * 256, 1.2, 1.2); }
     g.globalCompositeOperation = 'source-over';
+    // fins: opaque rays fanning out from the base, a see-through membrane between them, and edges that fade out
+    const cv = g.canvas, Wc = cv.width, Hc = cv.height, k2 = Wc / 768;
+    const blur = document.createElement('canvas'); blur.width = Wc / 4; blur.height = Hc / 4;
+    const bg = blur.getContext('2d'); bg.filter = 'blur(2px)'; bg.drawImage(cv, 0, 0, blur.width, blur.height);
+    const bd = bg.getImageData(0, 0, blur.width, blur.height).data, img = g.getImageData(0, 0, Wc, Hc), d = img.data;
+    const sb = fishBump.image.getContext('2d').getImageData(0, 0, 768, 256).data;
+    for (let y = 0; y < Hc; y++) for (let x = 0; x < Wc; x++) {
+      const o = (y * Wc + x) * 4; if (d[o + 3] === 0) continue;
+      const ci = Math.floor(x / (256 * k2)) + 3 * Math.floor(y / (128 * k2)), S = SP[ci];
+      const px = (x / k2) % 256, py = (y / k2) % 128, cx = (S.x0 + S.x1) / 2, rx = (S.x1 - S.x0) / 2 * 0.97, ry = S.hh * 0.95;
+      const ex = (px - cx) / rx, ey = (py - 64) / ry;
+      if (ex * ex + ey * ey < 1 && px > S.x0 + 2) {   // body: bake the scale relief into the colour as well
+        const k = 0.72 + 0.56 * sb[(Math.floor(y / k2) * 768 + Math.floor(x / k2)) * 4] / 255;
+        d[o] = Math.min(255, d[o] * k); d[o + 1] = Math.min(255, d[o + 1] * k); d[o + 2] = Math.min(255, d[o + 2] * k);
+        continue;
+      }
+      const ox = px < S.x0 + 6 ? S.x0 + 14 : cx + 24, ang = Math.atan2(py - 64, px - ox), dist = Math.hypot(px - ox, py - 64);
+      const rayLine = Math.pow(0.5 + 0.5 * Math.cos(ang * 46), 6);
+      const ba = bd[((Math.floor(y / 4) * blur.width) + Math.floor(x / 4)) * 4 + 3] / 255;
+      const fade = Math.min(1, Math.max(0, (ba - 0.2) / 0.55));
+      const a = d[o + 3] / 255 * (0.42 + 0.48 * rayLine) * fade * (1 - 0.25 * Math.min(1, dist / 70));
+      d[o + 3] = Math.round(Math.min(0.88, a) * 255);
+      if (rayLine > 0.5) { d[o] = Math.min(255, d[o] * 1.08 + 8); d[o + 1] = Math.min(255, d[o + 1] * 1.08 + 8); d[o + 2] = Math.min(255, d[o + 2] * 1.08 + 8); }
+    }
+    g.putImageData(img, 0, 0);
   });
   fishAtlas.anisotropy = 4;
-  // species outline in the painted cell (pixels of a 256 × 128 cell): body from x0 to x1, half height
-  const SP = [
-    { x0: 50, x1: 212, hh: 40, len: 1.15, speed: 1.0 }, { x0: 42, x1: 218, hh: 48, len: 1.45, speed: 1.15 }, { x0: 58, x1: 212, hh: 50, len: 1.25, speed: 0.9 },
-    { x0: 72, x1: 210, hh: 52, len: 1.55, speed: 0.7 }, { x0: 58, x1: 212, hh: 46, len: 1.25, speed: 0.95 }, { x0: 50, x1: 212, hh: 36, len: 0.55, speed: 1.35 },
-  ];
+  const prof = t => Math.pow(Math.sin(Math.PI * Math.min(1, t * 1.05)), 0.75) * (t < 0.08 ? t / 0.08 * 0.6 + 0.4 : 1);
   const fishGeo = (() => {
     // body: unit lathe-like shape, x from -0.5 (tail end of the body) to 0.5 (snout), y ±0.5, z thickness
-    const NX = 18, NA = 14, P = [], N = [], F = [], I = [];
+    const NX = 20, NA = 14, P = [], N = [], F = [], I = [];
     for (let i = 0; i <= NX; i++) {
-      const t = i / NX, x = t - 0.5;
-      const prof = Math.pow(Math.sin(Math.PI * Math.min(1, t * 1.05)), 0.75) * (t < 0.08 ? t / 0.08 * 0.6 + 0.4 : 1);
+      const t = i / NX, x = t - 0.5, pr = prof(t);
       for (let j = 0; j <= NA; j++) {
         const a = j / NA * Math.PI * 2, cy = Math.cos(a), cz = Math.sin(a);
-        P.push(x, cy * 0.5 * prof, cz * 0.16 * prof); N.push(0, cy, cz * 2.2); F.push(0);
+        P.push(x, cy * 0.5 * pr, cz * 0.16 * pr); N.push(0, cy, cz * 2.2); F.push(0);
       }
     }
     for (let i = 0; i < NX; i++) for (let j = 0; j < NA; j++) { const a = i * (NA + 1) + j, b = a + NA + 1; I.push(a, a + 1, b, b, a + 1, b + 1); }
-    // midline sheet: the whole painted cell, fins and tail included; dense enough for the fin edges to ripple
     const grid = (nx, ny, put, fin) => {
       const o = P.length / 3;
       for (let j = 0; j <= ny; j++) for (let i = 0; i <= nx; i++) { put(i / nx, j / ny); N.push(0, 0, 1); F.push(fin); }
       for (let j = 0; j < ny; j++) for (let i = 0; i < nx; i++) { const a = o + j * (nx + 1) + i, b = a + nx + 1; I.push(a, a + 1, b, a + 1, b + 1, b); }
     };
-    grid(36, 10, (u, v) => P.push(u - 0.5, (v - 0.5) * 0.5, 0), 1);
-    // pectoral fins, one each side: x = along the fin, y = across, z = side
-    for (const side of [-1, 1]) grid(6, 3, (u, v) => P.push(u, v - 0.5, side), 2);
+    // midline sheet: the whole painted cell, unpaired fins and tail included
+    const bodyIdx = I.length;
+    grid(30, 8, (u, v) => P.push(u - 0.5, (v - 0.5) * 0.5, 0), 1);
+    // paired fins, one each side: x = along the fin, y = across, z = side
+    for (const side of [-1, 1]) grid(6, 3, (u, v) => P.push(u, v - 0.5, side), 2);   // pectoral
+    for (const side of [-1, 1]) grid(4, 2, (u, v) => P.push(u, v - 0.5, side), 4);   // pelvic
+    const finIdx = I.length;
+    // eyes: a domed lens on each side
+    for (const side of [-1, 1]) {
+      const o = P.length / 3, R = 4, S = 10;
+      for (let r = 0; r <= R; r++) for (let s = 0; s <= S; s++) {
+        const th = r / R * Math.PI / 2, ph = s / S * Math.PI * 2, x = Math.sin(th) * Math.cos(ph), y = Math.sin(th) * Math.sin(ph), z = Math.cos(th);
+        P.push(x, y, z * side); N.push(x, y, z * side); F.push(3);
+      }
+      for (let r = 0; r < R; r++) for (let s = 0; s < S; s++) { const a = o + r * (S + 1) + s, b = a + S + 1; if (side > 0) I.push(a, b, a + 1, a + 1, b, b + 1); else I.push(a, a + 1, b, a + 1, b + 1, b); }
+    }
     const g = new THREE.BufferGeometry();
     g.setAttribute('position', new THREE.Float32BufferAttribute(P, 3)); g.setAttribute('normal', new THREE.Float32BufferAttribute(N, 3));
     g.setAttribute('aFin', new THREE.Float32BufferAttribute(F, 1)); g.setIndex(I);
     g.setAttribute('uv', new THREE.Float32BufferAttribute(new Float32Array(P.length / 3 * 2), 2));
+    g.userData.fins = [bodyIdx, finIdx - bodyIdx];
     return g;
   })();
+  // the blended pass only needs the fin sheets: same buffers, a narrower index range
+  const finGeo = new THREE.BufferGeometry();
   const FMAX = 32;
-  const aSp = new THREE.InstancedBufferAttribute(new Float32Array(FMAX), 1), aPh = new THREE.InstancedBufferAttribute(new Float32Array(FMAX), 1), aAmp = new THREE.InstancedBufferAttribute(new Float32Array(FMAX), 1);
-  aPh.setUsage(THREE.DynamicDrawUsage); aAmp.setUsage(THREE.DynamicDrawUsage);
-  fishGeo.setAttribute('aSp', aSp); fishGeo.setAttribute('aPh', aPh); fishGeo.setAttribute('aAmp', aAmp);
-  const spU = { value: SP.map(s => new THREE.Vector3(s.x0 / 256 - 0.5, s.x1 / 256 - 0.5, s.hh / 256)) };
-  const fishMat = new THREE.MeshStandardMaterial({ map: fishAtlas, roughness: 0.42, metalness: 0.05, alphaTest: 0.5, side: THREE.DoubleSide });
-  fishMat.userData.patch = sh => {
-    sh.uniforms.uSp = spU;
-    sh.vertexShader = sh.vertexShader
-      .replace('#include <beginnormal_vertex>', `
-        int si = int(aSp + 0.5); vec3 sp = uSp[si];
-        float bodyLen = sp.y - sp.x;
-        vec3 objectNormal = normal;
-        vec3 fp = position;
-        vec2 fuv;
-        if (aFin < 0.5) {
-          // body: stretch the unit shape over this species' painted body, slightly inside the outline
-          fp = vec3(mix(sp.x, sp.y, position.x + 0.5), position.y * sp.z * 2.0 * 0.92, position.z * sp.z * 2.0);
-          objectNormal = normalize(vec3(normal.x, normal.y / (sp.z * 2.0), normal.z / (sp.z * 2.0)));
-          fuv = vec2(fp.x + 0.5, fp.y * 2.0 + 0.5);
-        } else if (aFin < 1.5) {
-          fuv = vec2(fp.x + 0.5, fp.y * 2.0 + 0.5);
-          // dorsal and anal fins: a soft wave runs back along the fin edges
-          float edge = fp.x < sp.x ? 0.0 : smoothstep(sp.z * 0.55, sp.z * 1.35, abs(fp.y));
-          float rw = aPh * 1.1 + fp.x * 24.0;
-          fp.z += sin(rw + sign(fp.y)) * 0.045 * edge;
-          fp.y += sin(rw * 0.9) * 0.014 * edge * sign(fp.y);
-          // the tail fin flexes: its edge trails behind the stroke and fans in and out
-          float tf = clamp((sp.x - fp.x) / 0.2, 0.0, 1.0);
-          fp.z += sin(aPh - 1.2) * aAmp * 0.35 * tf * tf;
-          fp.y *= 1.0 + 0.08 * tf * sin(aPh * 2.0);
-        } else {
-          // pectoral fins: hinged behind the gill, rowing in and out, with a ripple running through them
-          float side = position.z, u = position.x, v = position.y;
-          float row = sin(aPh * 0.8 + side * 0.7);
-          float a = 0.6 + 0.45 * row;
-          vec3 hinge = vec3(mix(sp.x, sp.y, 0.7), -sp.z * 0.3, side * sp.z * 0.26);
-          vec3 dir = normalize(vec3(-cos(a), -0.3, side * sin(a)));
-          float L = sp.z * 1.25, Wd = sp.z * 0.75 * (1.0 - 0.35 * u);
-          fp = hinge + dir * u * L + vec3(0.0, v * Wd, 0.0);
-          fp += vec3(dir.z, 0.0, -dir.x) * sin(aPh * 0.8 - u * 3.5 + v * 2.0) * 0.05 * u;
-          objectNormal = normalize(vec3(dir.z, 0.0, -dir.x));
-          fuv = vec2(mix(sp.x, sp.y, 0.45) + 0.5 - u * 0.12, 0.5 + 2.0 * sp.z * 1.08 + v * 0.05);
-        }
-        // swimming: a wave that runs from head to tail and grows toward the tail; the head counter-sways a little
-        float tailK = clamp((sp.y - 0.1 - fp.x) / (bodyLen + 0.12), 0.0, 1.3);
-        float A = aAmp * (0.12 + tailK * tailK);
-        float w = aPh + fp.x * 7.0;
-        fp.z += sin(w) * A;
-        float slope = cos(w) * A * 7.0;   // tilt the shading with the bend so the flex shows from the side too
-        objectNormal = normalize(vec3(objectNormal.x - slope * objectNormal.z, objectNormal.y, objectNormal.z + slope * objectNormal.x));
-        vec2 cell = vec2(mod(aSp, 3.0), floor(aSp / 3.0));
-        vFishUv = vec2((cell.x + 0.004 + fuv.x * 0.992) / 3.0, (1.0 - cell.y + 0.008 + fuv.y * 0.984) / 2.0);`)
-      .replace('#include <begin_vertex>', 'vec3 transformed = fp; vMapUv = vFishUv;');
-    sh.vertexShader = 'attribute float aSp; attribute float aPh; attribute float aAmp; attribute float aFin; uniform vec3 uSp[6]; varying vec2 vFishUv;\n' + sh.vertexShader;
-    sh.fragmentShader = 'varying vec2 vFishUv;\n' + sh.fragmentShader;
-  };
-  addReefCaustics(fishMat, timeU, 0.6);
-  const fishMesh = new THREE.InstancedMesh(fishGeo, fishMat, FMAX); fishMesh.frustumCulled = false; scene.add(fishMesh);
+  const inst = n => new THREE.InstancedBufferAttribute(new Float32Array(FMAX * n), n);
+  const aSp = inst(1), aPh = inst(1), aAmp = inst(1), aTurn = inst(1);
+  [aPh, aAmp, aTurn].forEach(a => a.setUsage(THREE.DynamicDrawUsage));
+  fishGeo.setAttribute('aSp', aSp); fishGeo.setAttribute('aPh', aPh); fishGeo.setAttribute('aAmp', aAmp); fishGeo.setAttribute('aTurn', aTurn);
+  const spU = { value: SP.map(s => new THREE.Vector4(s.x0 / 256 - 0.5, s.x1 / 256 - 0.5, s.hh / 256, s.th)) };
+  const eyeU = { value: SP.map(s => {
+    const ex = s.eye[0] / 256 - 0.5, ey = (64 - s.eye[1]) / 256, sx0 = s.x0 / 256 - 0.5, sx1 = s.x1 / 256 - 0.5, hh = s.hh / 256;
+    const pr = prof((ex - sx0) / (sx1 - sx0)), yr = 0.92 * hh * pr, zr = 0.32 * hh * pr * s.th;
+    return new THREE.Vector4(ex, ey, s.eye[2] / 256 * 0.85, zr * Math.sqrt(Math.max(0, 1 - (ey / yr) ** 2)) * 0.92);
+  }) };
+  const finU = { value: SP.map(s => new THREE.Vector2(s.fin[0] / 256, 1 - s.fin[1] / 128)) };
+  function fishMaterial(blend) {
+    const m = new THREE.MeshStandardMaterial({ map: fishAtlas, bumpMap: Q.low ? null : fishBump, bumpScale: 1.4, roughness: 0.3, metalness: 0.06, side: THREE.DoubleSide,
+      transparent: blend, depthWrite: !blend });
+    m.userData.patch = sh => {
+      sh.uniforms.uSp = spU; sh.uniforms.uEye = eyeU; sh.uniforms.uFinS = finU;
+      sh.vertexShader = sh.vertexShader
+        .replace('#include <beginnormal_vertex>', `
+          int si = int(aSp + 0.5); vec4 sp = uSp[si];
+          float bodyLen = sp.y - sp.x, mid = (sp.x + sp.y) * 0.5;
+          vec3 objectNormal = normal;
+          vec3 fp = position;
+          vec2 fuv;
+          vFinInfo = vec3(aFin, 0.0, 0.0);
+          if (aFin < 0.5) {
+            // body: stretch the unit shape over this species' painted body; deep-bodied species are flatter
+            fp = vec3(mix(sp.x, sp.y, position.x + 0.5), position.y * sp.z * 2.0 * 0.92, position.z * sp.z * 2.0 * sp.w);
+            objectNormal = normalize(vec3(normal.x, normal.y / (sp.z * 2.0), normal.z / (sp.z * 2.0 * sp.w)));
+            fuv = vec2(fp.x + 0.5, fp.y * 2.0 + 0.5);
+          } else if (aFin < 1.5) {
+            fuv = vec2(fp.x + 0.5, fp.y * 2.0 + 0.5);
+            // dorsal and anal fins: a soft wave runs back along the fin edges
+            float edge = fp.x < sp.x ? 0.0 : smoothstep(sp.z * 0.7, sp.z * 1.5, abs(fp.y));
+            float rw = aPh * 1.1 + fp.x * 24.0;
+            fp.z += sin(rw + sign(fp.y)) * 0.045 * edge;
+            fp.y += sin(rw * 0.9) * 0.014 * edge * sign(fp.y);
+            // the tail fin flexes: its edge trails behind the stroke and fans in and out
+            float tf = clamp((sp.x - fp.x) / 0.2, 0.0, 1.0);
+            fp.z += sin(aPh - 1.2) * aAmp * 0.35 * tf * tf;
+            fp.y *= 1.0 + 0.08 * tf * sin(aPh * 2.0);
+          } else if (aFin < 2.5 || aFin > 3.5) {
+            // paired fins, hinged on the flank: pectorals row behind the gill, pelvics flutter under the belly
+            float side = position.z, u = position.x, v = position.y, pel = step(3.5, aFin);
+            float row = sin(aPh * mix(0.8, 1.3, pel) + side * 0.7);
+            vec3 hinge, dir; float L, Wd;
+            if (pel < 0.5) {
+              float a = 0.6 + 0.45 * row;
+              hinge = vec3(mix(sp.x, sp.y, 0.7), -sp.z * 0.3, side * sp.z * 0.3 * sp.w);
+              dir = normalize(vec3(-cos(a), -0.3, side * sin(a)));
+              L = sp.z * 1.25; Wd = sp.z * 0.75 * (1.0 - 0.35 * u);
+            } else {
+              hinge = vec3(mix(sp.x, sp.y, 0.6), -sp.z * 0.78, side * sp.z * 0.12 * sp.w);
+              dir = normalize(vec3(-0.75, -0.65, side * (0.3 + 0.15 * row)));
+              L = sp.z * 0.85; Wd = sp.z * 0.35 * (1.0 - 0.5 * u);
+            }
+            fp = hinge + dir * u * L + vec3(0.0, v * Wd, 0.0);
+            fp += vec3(dir.z, 0.0, -dir.x) * sin(aPh * 0.8 - u * 3.5 + v * 2.0) * 0.05 * u;
+            objectNormal = normalize(vec3(dir.z, 0.0, -dir.x));
+            fuv = uFinS[si] + vec2(-u * 0.08, v * 0.04);
+            vFinInfo = vec3(2.0, u, v);
+          } else {
+            // eye: a lens dome over the painted eye
+            vec4 e = uEye[si];
+            fp = vec3(e.x + position.x * e.z, e.y + position.y * e.z, sign(position.z) * e.w + position.z * e.z * 0.55);
+            fuv = vec2(fp.x + 0.5, fp.y * 2.0 + 0.5);
+          }
+          // swimming: a wave that runs from head to tail and grows toward the tail; the head counter-sways a little
+          float tailK = clamp((sp.y - 0.1 - fp.x) / (bodyLen + 0.12), 0.0, 1.3);
+          float A = aAmp * (0.12 + tailK * tailK);
+          float w = aPh + fp.x * 7.0;
+          fp.z += sin(w) * A;
+          // turning: the whole body curls into a C toward the inside of the turn
+          float dx = fp.x - mid;
+          fp.z += aTurn * 1.3 * dx * dx;
+          float slope = cos(w) * A * 7.0 + aTurn * 2.6 * dx;   // tilt the shading with the bend so the flex shows from the side too
+          objectNormal = normalize(vec3(objectNormal.x - slope * objectNormal.z, objectNormal.y, objectNormal.z + slope * objectNormal.x));
+          vec2 cell = vec2(mod(aSp, 3.0), floor(aSp / 3.0));
+          vFishUv = vec2((cell.x + 0.004 + fuv.x * 0.992) / 3.0, (1.0 - cell.y + 0.008 + fuv.y * 0.984) / 2.0);`)
+        .replace('#include <begin_vertex>', `vec3 transformed = fp; vMapUv = vFishUv;
+          #ifdef USE_BUMPMAP
+          vBumpMapUv = vFishUv;
+          #endif`);
+      sh.vertexShader = 'attribute float aSp; attribute float aPh; attribute float aAmp; attribute float aTurn; attribute float aFin; uniform vec4 uSp[6]; uniform vec4 uEye[6]; uniform vec2 uFinS[6]; varying vec2 vFishUv; varying vec3 vFinInfo;\n' + sh.vertexShader;
+      sh.fragmentShader = 'varying vec2 vFishUv; varying vec3 vFinInfo;\n' + sh.fragmentShader
+        .replace('#include <alphatest_fragment>', `
+          float fa = diffuseColor.a;
+          if (vFinInfo.x > 1.5 && vFinInfo.x < 2.5) fa = min(fa, 0.85) * mix(0.9, 0.3, vFinInfo.y) * (0.75 + 0.25 * cos(vFinInfo.z * 40.0));
+          bool solid = vFinInfo.x < 0.5 || (vFinInfo.x > 2.5 && vFinInfo.x < 3.5);
+          ${blend ? 'if (solid || fa >= 0.9 || fa < 0.03) discard;' : 'if (solid ? fa < 0.5 : fa < 0.9) discard; fa = 1.0;'}
+          diffuseColor.a = fa;`)
+        .replace('#include <roughnessmap_fragment>', '#include <roughnessmap_fragment>\n if (vFinInfo.x > 2.5 && vFinInfo.x < 3.5) roughnessFactor = 0.05;');
+    };
+    addReefCaustics(m, timeU, 0.6);
+    return m;
+  }
+  const fishMesh = new THREE.InstancedMesh(fishGeo, fishMaterial(false), FMAX); fishMesh.frustumCulled = false; scene.add(fishMesh);
+  for (const k in fishGeo.attributes) finGeo.setAttribute(k, fishGeo.attributes[k]);
+  finGeo.setIndex(fishGeo.index); finGeo.setDrawRange(...fishGeo.userData.fins);
+  const finMesh = new THREE.InstancedMesh(finGeo, fishMaterial(true), FMAX); finMesh.frustumCulled = false; finMesh.instanceMatrix = fishMesh.instanceMatrix; finMesh.renderOrder = 4; scene.add(finMesh);
 
-  // ---------- fish behaviour: wander through the tank, keep off the reef, school, flee, feed ----------
+  // ---------- fish behaviour: bursts of tail beats and glides, each species at its own depth; they keep
+  // off the reef, the chromis school, and everyone flees a tap and comes for food ----------
   const fish = [];
   const B = { x: 11, yMin: FLOOR + 0.9, yMax: SURF - 1.4, zMin: -6.5, zMax: 3.4 };
   function addFish(sp, leader = null) {
     const S = SP[sp];
     const f = { i: fish.length, sp, len: S.len * 1.4 * rand(0.88, 1.12), speed: S.speed * rand(0.85, 1.15) * 1.25, leader,
-      p: new THREE.Vector3(rand(-B.x, B.x), rand(B.yMin, B.yMax), rand(B.zMin, B.zMax)), v: new THREE.Vector3(rand(-1, 1), 0, rand(-0.3, 0.3)),
-      tgt: new THREE.Vector3(), tT: 0, flee: 0, ph: Math.random() * 6.28, off: new THREE.Vector3(rand(-1.2, 1.2), rand(-0.5, 0.5), rand(-1, 1)), q: new THREE.Quaternion() };
+      p: new THREE.Vector3(rand(-B.x, B.x), B.yMin + (B.yMax - B.yMin) * rand(S.band[0], S.band[1]), rand(B.zMin, B.zMax)), v: new THREE.Vector3(rand(-1, 1), 0, rand(-0.3, 0.3)),
+      tgt: new THREE.Vector3(), tT: 0, flee: 0, ph: Math.random() * 6.28, off: new THREE.Vector3(rand(-1.2, 1.2), rand(-0.5, 0.5), rand(-1, 1)), q: new THREE.Quaternion(),
+      burst: Math.random() < 0.5, bT: rand(0, 1.2), turn: 0, lastF: new THREE.Vector3(1, 0, 0) };
     if (leader) f.p.copy(leader.p).add(f.off);
     f.v.setLength(f.speed * 0.6);
     aSp.array[f.i] = sp; fish.push(f); return f;
   }
   [0, 0, 1, 1, 1, 2, 2, 3, 4, 4, 3].forEach(sp => addFish(sp));
   const lead = addFish(5); for (let k = 0; k < 11; k++) addFish(5, lead);
-  fishMesh.count = fish.length; aSp.needsUpdate = true;
-  function pickTarget(f) { f.tgt.set(rand(-B.x + 1, B.x - 1), rand(B.yMin, B.yMax), rand(B.zMin, B.zMax)); f.tT = rand(5, 11); }
+  fishMesh.count = finMesh.count = fish.length; aSp.needsUpdate = true;
+  function pickTarget(f) { const b = SP[f.sp].band; f.tgt.set(rand(-B.x + 1, B.x - 1), B.yMin + (B.yMax - B.yMin) * rand(b[0], b[1]), rand(B.zMin, B.zMax)); f.tT = rand(5, 11); }
   fish.forEach(pickTarget);
 
   const FMX = 48, fPos = new Float32Array(FMX * 3), flakes = [];
@@ -4026,7 +4143,7 @@ function createAquarium() {
   }));
   fPts.frustumCulled = false; scene.add(fPts);
 
-  const des = new THREE.Vector3(), tv = new THREE.Vector3(), X = new THREE.Vector3(1, 0, 0), m4 = new THREE.Matrix4(), sc = new THREE.Vector3(), up = new THREE.Vector3(0, 1, 0), lookM = new THREE.Matrix4(), fwd = new THREE.Vector3();
+  const des = new THREE.Vector3(), tv = new THREE.Vector3(), m4 = new THREE.Matrix4(), sc = new THREE.Vector3(), up = new THREE.Vector3(0, 1, 0), lookM = new THREE.Matrix4(), fwd = new THREE.Vector3(), qInv = new THREE.Quaternion();
   function updateFish(f, dt) {
     f.tT -= dt;
     let food = null, best = 6;
@@ -4034,9 +4151,14 @@ function createAquarium() {
     if (food) f.tgt.set(food.x, food.y, food.z);
     else if (f.leader) f.tgt.copy(f.leader.p).add(f.off);
     else if (f.tT <= 0 || f.p.distanceTo(f.tgt) < 0.8) pickTarget(f);
+    // burst and coast: a few strong tail beats, then a glide with the tail almost still
+    f.bT -= dt;
+    if (f.bT <= 0) { f.burst = !f.burst; f.bT = f.burst ? rand(0.5, 1.1) : rand(0.6, 1.6); }
+    const busy = f.flee > 0 || food || f.leader;
+    const thrust = busy ? 1 : f.burst ? 1.25 : 0.7;
     // desired velocity toward the target, pushed away from the reef and the glass
     des.copy(f.tgt).sub(f.p); const dl = des.length();
-    const sp = f.speed * (f.flee > 0 ? 3 : food ? 1.5 : 1);
+    const sp = f.speed * (f.flee > 0 ? 3 : food ? 1.5 : 1) * thrust;
     if (dl > 0.01) des.multiplyScalar(Math.min(sp, dl * 1.2) / dl);
     for (const c of colliders) {
       tv.copy(f.p).sub(c.c); const d = tv.length(), R = c.r + f.len * 0.6;
@@ -4047,7 +4169,7 @@ function createAquarium() {
     if (Math.abs(f.p.x) > B.x) des.x -= Math.sign(f.p.x) * (Math.abs(f.p.x) - B.x) * 2;
     des.y *= 0.6;   // fish mostly swim level
     if (f.flee > 0) f.flee -= dt;
-    else f.v.lerp(des, Math.min(1, dt * (f.leader ? 1.8 : 1.1)));
+    else f.v.lerp(des, Math.min(1, dt * (f.leader ? 1.8 : busy || f.burst ? 1.2 : 0.45)));   // gliding: slow to change
     f.p.addScaledVector(f.v, dt);
     if (food && best < f.len * 0.4) { flakes.splice(flakes.indexOf(food), 1); Snd.plip(0.22); }
     // face along the velocity, with a little pitch, turning smoothly
@@ -4058,14 +4180,23 @@ function createAquarium() {
       const qq = new THREE.Quaternion().setFromRotationMatrix(lookM).multiply(new THREE.Quaternion().setFromAxisAngle(up, -Math.PI / 2));
       f.q.slerp(qq, Math.min(1, dt * 4));
     }
-    f.ph += dt * (4 + spd * 6);
+    // how hard it is turning, sideways in its own frame: drives the C-curl of the body
+    tv.set(1, 0, 0).applyQuaternion(f.q);
+    const dF = tv.clone().sub(f.lastF); f.lastF.copy(tv);
+    qInv.copy(f.q).invert(); dF.applyQuaternion(qInv);
+    f.turn += (clamp(dF.z / Math.max(dt, 1e-3) * 0.6, -1, 1) - f.turn) * Math.min(1, dt * 6);
+    const beat = busy ? 1 : f.burst ? 1.15 : 0.35;
+    f.ph += dt * (3 + spd * 5) * (f.burst || busy ? 1 : 0.55);
     m4.compose(f.p, f.q, sc.setScalar(f.len)); fishMesh.setMatrixAt(f.i, m4);
-    aPh.array[f.i] = f.ph; aAmp.array[f.i] = 0.09 + Math.min(0.12, spd * 0.045) + (f.flee > 0 ? 0.06 : 0);
+    aPh.array[f.i] = f.ph; aTurn.array[f.i] = f.turn;
+    aAmp.array[f.i] += ((0.08 + Math.min(0.11, spd * 0.04)) * beat + (f.flee > 0 ? 0.06 : 0) - aAmp.array[f.i]) * Math.min(1, dt * 4);
   }
   function update(dt) {
     time += dt; timeU.value = time; drawCaustics();
     for (const f of fish) updateFish(f, dt);
-    fishMesh.instanceMatrix.needsUpdate = true; aPh.needsUpdate = aAmp.needsUpdate = true;
+    fishMesh.instanceMatrix.needsUpdate = true; aPh.needsUpdate = aAmp.needsUpdate = aTurn.needsUpdate = true;
+    // a slow drift of the viewpoint, like a camera floating in front of the glass
+    cam.position.set(Math.sin(time * 0.045) * 1.1, 0.6 + Math.sin(time * 0.031) * 0.35, camDist); cam.lookAt(Math.sin(time * 0.045) * 0.4, -0.4, 0);
     stoneAcc += dt * 14;
     while (stoneAcc > 1) { stoneAcc--; spawnBubble(stone.x + rand(-0.1, 0.1), stone.y, stone.z + rand(-0.1, 0.1), rand(0.04, 0.1)); }
     let n = 0;
