@@ -3846,12 +3846,12 @@ function createAquarium() {
   // species outline in the painted cell (pixels of a 256 × 128 cell): body from x0 to x1, half height,
   // side thickness, eye (x, y, r) and a point inside the dorsal fin whose colour the paired fins borrow
   const SP = [
-    { x0: 50, x1: 212, hh: 33, th: 1.25, eye: [196, 56, 7], fin: [130, 24], len: 1.15, speed: 1.0, band: [0, 0.45] },   // clownfish
-    { x0: 42, x1: 218, hh: 40, th: 0.8, eye: [200, 52, 7], fin: [130, 18], len: 1.45, speed: 1.15, band: [0.2, 0.9] },   // blue tang
-    { x0: 58, x1: 212, hh: 42, th: 0.7, eye: [186, 50, 7], fin: [140, 18], len: 1.25, speed: 0.9, band: [0.15, 0.75] },  // yellow tang
+    { x0: 50, x1: 212, hh: 33, th: 1.25, eye: [196, 56, 7], fin: [120, 24], len: 1.15, speed: 1.0, band: [0, 0.45] },   // clownfish
+    { x0: 42, x1: 218, hh: 40, th: 0.8, eye: [200, 52, 7], fin: [120, 18], len: 1.45, speed: 1.15, band: [0.2, 0.9] },   // blue tang
+    { x0: 58, x1: 212, hh: 42, th: 0.7, eye: [186, 50, 7], fin: [118, 20], len: 1.25, speed: 0.9, band: [0.15, 0.75] },  // yellow tang
     { x0: 72, x1: 210, hh: 45, th: 0.6, eye: [196, 56, 6], fin: [112, 28], len: 1.55, speed: 0.7, band: [0.35, 0.95] },  // angelfish
-    { x0: 58, x1: 212, hh: 37, th: 0.7, eye: [198, 56, 5], fin: [130, 18], len: 1.25, speed: 0.95, band: [0.05, 0.55] }, // butterflyfish
-    { x0: 50, x1: 212, hh: 30, th: 1.15, eye: [192, 56, 9], fin: [125, 28], len: 0.55, speed: 1.35, band: [0.55, 1.0] }, // chromis
+    { x0: 58, x1: 212, hh: 37, th: 0.7, eye: [198, 56, 5], fin: [120, 18], len: 1.25, speed: 0.95, band: [0.05, 0.55] }, // butterflyfish
+    { x0: 50, x1: 212, hh: 30, th: 1.15, eye: [192, 56, 9], fin: [115, 28], len: 0.55, speed: 1.35, band: [0.55, 1.0] }, // chromis
   ];
   // bump map: rows of small overlapping scales over each body and the gill-cover groove
   const fishBump = canvasTex(768, 256, (g) => {
@@ -3881,7 +3881,7 @@ function createAquarium() {
       g.strokeStyle = 'rgba(0,0,0,0.25)'; g.lineWidth = 2; g.stroke(path);
     };
     const eye = (x, y, r) => { g.fillStyle = '#fff'; g.beginPath(); g.arc(x, y, r, 0, 7); g.fill(); g.fillStyle = '#111'; g.beginPath(); g.arc(x + r * 0.15, y, r * 0.6, 0, 7); g.fill(); };
-    const gill = (x, y, r) => { g.strokeStyle = 'rgba(0,0,0,0.28)'; g.lineWidth = 1.6; g.beginPath(); g.arc(x + r * 1.2, y + r * 0.8, r * 3.4, Math.PI * 0.62, Math.PI * 1.3); g.stroke(); };
+    const gill = (x, y, r, p) => { g.save(); g.clip(p); g.strokeStyle = 'rgba(0,0,0,0.28)'; g.lineWidth = 1.6; g.beginPath(); g.arc(x + r * 1.2, y + r * 0.8, r * 3.4, Math.PI * 0.62, Math.PI * 1.3); g.stroke(); g.restore(); };
     const oval = (x0, x1, top, bot, mid) => { const p = new Path2D(); p.moveTo(x1, mid); p.bezierCurveTo(x1 - 20, top, x0 + 40, top, x0, mid); p.bezierCurveTo(x0 + 40, bot, x1 - 20, bot, x1, mid); return p; };
     const tail = (x, y, h, col, fork) => { const p = new Path2D(); p.moveTo(x + 18, y); p.lineTo(x - 22, y - h); p.quadraticCurveTo(x - (fork ? 6 : 14), y, x - 22, y + h); p.closePath(); g.fillStyle = col; g.fill(p); g.strokeStyle = 'rgba(0,0,0,0.2)'; g.stroke(p); };
     // dorsal (up) or anal (down) fin standing on the body edge, from xa to xb
@@ -3893,25 +3893,25 @@ function createAquarium() {
     };
     cell(0, () => {   // clownfish: orange with three white bands edged in black
       tail(52, 64, 24, '#f27a1a', false);
-      fin(78, 192, 38, 20, '#f07018', '#111'); fin(92, 150, 90, -15, '#f07018', '#111');
+      fin(74, 172, 38, 20, '#f07018', '#111'); fin(88, 140, 90, -15, '#f07018', '#111');
       const p = oval(48, 214, 22, 106, 64); body(p, ['#ff9a3a', '#f36b12', '#e6560c'], '#ffd2a0');
       g.save(); g.clip(p);
       for (const [x, w] of [[86, 16], [134, 18], [182, 14]]) { g.fillStyle = '#111'; g.fillRect(x - w / 2 - 4, 0, w + 8, 128); g.fillStyle = '#fbfbf6'; g.fillRect(x - w / 2, 0, w, 128); }
-      g.restore(); gill(196, 56, 7); eye(196, 56, 7);
+      g.restore(); gill(196, 56, 7, p); eye(196, 56, 7);
     });
     cell(1, () => {   // blue tang: royal blue, a black palette mark and a yellow tail
       tail(44, 64, 30, '#ffd23a', true);
-      fin(62, 206, 30, 15, '#1d48b4', '#0c1430'); fin(70, 186, 96, -13, '#1d48b4', '#0c1430');
+      fin(58, 176, 30, 15, '#1d48b4', '#0c1430'); fin(64, 150, 96, -13, '#1d48b4', '#0c1430');
       const p = oval(40, 220, 14, 114, 62); body(p, ['#2f6fe0', '#1c4fc2', '#173f9c'], '#7fb0ff');
       g.save(); g.clip(p); g.fillStyle = '#0c1430'; g.beginPath(); g.moveTo(60, 50); g.bezierCurveTo(110, 18, 170, 30, 200, 52); g.bezierCurveTo(160, 44, 120, 60, 92, 80); g.bezierCurveTo(130, 80, 150, 96, 120, 100); g.bezierCurveTo(90, 96, 70, 76, 60, 50); g.fill(); g.restore();
-      gill(200, 52, 7); eye(200, 52, 7);
+      gill(200, 52, 7, p); eye(200, 52, 7);
     });
     cell(2, () => {   // yellow tang: a bright yellow disc with a tall dorsal and anal fin
       tail(56, 64, 26, '#ffd400', false);
-      const fn = new Path2D(); fn.moveTo(80, 40); fn.quadraticCurveTo(140, -6, 196, 34); fn.lineTo(80, 88); fn.moveTo(80, 88); fn.quadraticCurveTo(140, 138, 196, 96); fn.lineTo(80, 40); g.fillStyle = '#ffcc00'; g.fill(fn);
+      const fn = new Path2D(); fn.moveTo(80, 40); fn.quadraticCurveTo(122, -6, 164, 34); fn.lineTo(80, 88); fn.moveTo(80, 88); fn.quadraticCurveTo(118, 138, 150, 96); fn.lineTo(80, 40); g.fillStyle = '#ffcc00'; g.fill(fn);
       const p = oval(56, 214, 12, 116, 64); body(p, ['#fff04a', '#ffd400', '#f0b800'], '#fff6a0');
       g.fillStyle = '#ffffff'; g.beginPath(); g.ellipse(70, 64, 6, 3, 0, 0, 7); g.fill();
-      gill(186, 50, 7); eye(186, 50, 7); g.fillStyle = '#e8a800'; g.beginPath(); g.moveTo(214, 64); g.lineTo(230, 58); g.lineTo(230, 70); g.fill();
+      gill(186, 50, 7, p); eye(186, 50, 7); g.fillStyle = '#e8a800'; g.beginPath(); g.moveTo(214, 64); g.lineTo(230, 58); g.lineTo(230, 70); g.fill();
     });
     cell(3, () => {   // angelfish: a tall silver body with dark vertical bars and long trailing fins
       const fins = new Path2D(); fins.moveTo(120, 40); fins.lineTo(70, -4); fins.lineTo(150, 44); fins.moveTo(120, 88); fins.lineTo(70, 132); fins.lineTo(150, 84);
@@ -3920,11 +3920,11 @@ function createAquarium() {
       const p = new Path2D(); p.moveTo(212, 64); p.bezierCurveTo(196, 8, 110, 10, 70, 64); p.bezierCurveTo(110, 118, 196, 120, 212, 64);
       body(p, ['#f4f6fa', '#dfe3ea', '#c7ccd6']);
       g.save(); g.clip(p); g.fillStyle = 'rgba(25,25,30,0.85)'; for (const x of [96, 136, 176]) g.fillRect(x - 6, 0, 12, 128); g.restore();
-      gill(196, 56, 6); eye(196, 56, 6);
+      gill(196, 56, 6, p); eye(196, 56, 6);
     });
     cell(4, () => {   // butterflyfish: white and yellow, a black band through the eye and a false eye spot near the tail
       tail(56, 64, 20, '#ffd84a', false);
-      fin(72, 196, 31, 15, '#ffd23a', 'rgba(120,90,20,0.6)'); fin(84, 176, 94, -14, '#ffd23a', 'rgba(120,90,20,0.6)');
+      fin(70, 178, 31, 15, '#ffd23a', 'rgba(120,90,20,0.6)'); fin(82, 150, 94, -14, '#ffd23a', 'rgba(120,90,20,0.6)');
       const p = oval(56, 214, 16, 112, 62); body(p, ['#ffffff', '#fbf6e8', '#ffe27a']);
       g.save(); g.clip(p);
       g.fillStyle = '#ffd23a'; g.fillRect(0, 84, 256, 44); g.fillRect(56, 0, 40, 128);
@@ -3936,9 +3936,9 @@ function createAquarium() {
     });
     cell(5, () => {   // blue-green chromis: small, schooling, with a forked tail
       tail(50, 64, 24, '#58c8e8', true);
-      fin(70, 186, 39, 15, '#4ec4e4'); fin(88, 152, 89, -12, '#4ec4e4');
+      fin(70, 164, 39, 15, '#4ec4e4'); fin(86, 140, 89, -12, '#4ec4e4');
       const p = oval(48, 214, 26, 102, 64); body(p, ['#8ff0ff', '#3fc6e6', '#2c95c0'], '#d8fbff');
-      gill(192, 56, 9); eye(192, 56, 9);
+      gill(192, 56, 9, p); eye(192, 56, 9);
     });
     // fine speckle over everything painted
     g.globalCompositeOperation = 'source-atop';
@@ -3946,8 +3946,8 @@ function createAquarium() {
     g.globalCompositeOperation = 'source-over';
     // fins: opaque rays fanning out from the base, a see-through membrane between them, and edges that fade out
     const cv = g.canvas, Wc = cv.width, Hc = cv.height, k2 = Wc / 768;
-    const blur = document.createElement('canvas'); blur.width = Wc / 4; blur.height = Hc / 4;
-    const bg = blur.getContext('2d'); bg.filter = 'blur(2px)'; bg.drawImage(cv, 0, 0, blur.width, blur.height);
+    const blur = document.createElement('canvas'); blur.width = Wc / 2; blur.height = Hc / 2;
+    const bg = blur.getContext('2d'); bg.filter = 'blur(1.5px)'; bg.drawImage(cv, 0, 0, blur.width, blur.height);
     const bd = bg.getImageData(0, 0, blur.width, blur.height).data, img = g.getImageData(0, 0, Wc, Hc), d = img.data;
     const sb = fishBump.image.getContext('2d').getImageData(0, 0, 768, 256).data;
     for (let y = 0; y < Hc; y++) for (let x = 0; x < Wc; x++) {
@@ -3955,6 +3955,7 @@ function createAquarium() {
       const ci = Math.floor(x / (256 * k2)) + 3 * Math.floor(y / (128 * k2)), S = SP[ci];
       const px = (x / k2) % 256, py = (y / k2) % 128, cx = (S.x0 + S.x1) / 2, rx = (S.x1 - S.x0) / 2 * 0.97, ry = S.hh * 0.95;
       const ex = (px - cx) / rx, ey = (py - 64) / ry;
+      if (px > S.eye[0] - S.eye[2] * 2.4) continue;   // head and snout: solid, never fin
       if (ex * ex + ey * ey < 1 && px > S.x0 + 2) {   // body: bake the scale relief into the colour as well
         const k = 0.72 + 0.56 * sb[(Math.floor(y / k2) * 768 + Math.floor(x / k2)) * 4] / 255;
         d[o] = Math.min(255, d[o] * k); d[o + 1] = Math.min(255, d[o + 1] * k); d[o + 2] = Math.min(255, d[o + 2] * k);
@@ -3962,16 +3963,16 @@ function createAquarium() {
       }
       const ox = px < S.x0 + 6 ? S.x0 + 14 : cx + 24, ang = Math.atan2(py - 64, px - ox), dist = Math.hypot(px - ox, py - 64);
       const rayLine = Math.pow(0.5 + 0.5 * Math.cos(ang * 46), 6);
-      const ba = bd[((Math.floor(y / 4) * blur.width) + Math.floor(x / 4)) * 4 + 3] / 255;
-      const fade = Math.min(1, Math.max(0, (ba - 0.2) / 0.55));
-      const a = d[o + 3] / 255 * (0.42 + 0.48 * rayLine) * fade * (1 - 0.25 * Math.min(1, dist / 70));
+      const ba = bd[((Math.floor(y / 2) * blur.width) + Math.floor(x / 2)) * 4 + 3] / 255;
+      const fade = Math.min(1, Math.max(0, (ba - 0.12) / 0.45));
+      const a = d[o + 3] / 255 * (0.62 + 0.33 * rayLine) * fade * (1 - 0.2 * Math.min(1, dist / 70));
       d[o + 3] = Math.round(Math.min(0.88, a) * 255);
       if (rayLine > 0.5) { d[o] = Math.min(255, d[o] * 1.08 + 8); d[o + 1] = Math.min(255, d[o + 1] * 1.08 + 8); d[o + 2] = Math.min(255, d[o + 2] * 1.08 + 8); }
     }
     g.putImageData(img, 0, 0);
   });
   fishAtlas.anisotropy = 4;
-  const prof = t => Math.pow(Math.sin(Math.PI * Math.min(1, t * 1.05)), 0.75) * (t < 0.08 ? t / 0.08 * 0.6 + 0.4 : 1);
+  const prof = t => Math.pow(Math.sin(Math.PI * Math.min(1, t)), t > 0.5 ? 0.6 : 0.75) * (t < 0.08 ? t / 0.08 * 0.6 + 0.4 : 1);
   const fishGeo = (() => {
     // body: unit lathe-like shape, x from -0.5 (tail end of the body) to 0.5 (snout), y ±0.5, z thickness
     const NX = 20, NA = 14, P = [], N = [], F = [], I = [];
