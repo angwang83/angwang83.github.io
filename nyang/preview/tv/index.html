@@ -2822,13 +2822,13 @@ function centreTexture(kind) {
     }
   });
 }
-function domeGeo() {
-  const g = new THREE.SphereGeometry(1, 32, 10, 0, Math.PI * 2, 0, Math.PI / 2), p = g.attributes.position, uv = g.attributes.uv;
+function domeGeo(around = 24, up = 7) {
+  const g = new THREE.SphereGeometry(1, around, up, 0, Math.PI * 2, 0, Math.PI / 2), p = g.attributes.position, uv = g.attributes.uv;
   for (let i = 0; i < p.count; i++) uv.setXY(i, p.getX(i) * 0.5 + 0.5, p.getZ(i) * 0.5 + 0.5);
   return g;
 }
 function petalGeo(kind, lod) {
-  const K = FLOWER_KINDS[kind], ROWS = lod ? 4 : 9, COLS = lod ? 2 : 4, pos = [], col = [], uv = [], idx = [];
+  const K = FLOWER_KINDS[kind], ROWS = lod ? 3 : 9, COLS = lod ? 2 : 4, pos = [], col = [], uv = [], idx = [];
   const layers = lod ? [{ ...K.layers[0], n: Math.round(K.layers[0].n * 0.8) }] : K.layers;
   for (const Ly of layers) for (let i = 0; i < Ly.n; i++) {
     const th = (i + (Ly.y ? 0.5 : 0)) / Ly.n * Math.PI * 2 + rand(-0.07, 0.07), L = Ly.len * rand(0.9, 1.06), W = K.w * rand(0.9, 1.08);
@@ -2927,13 +2927,13 @@ function createButterflies() {
         const x = x0 + rand(-0.05, 0.05), z = z0 + rand(-0.05, 0.05), yb = hgt(x, z), h = rand(0.14, 0.34), w = rand(0.014, 0.026), a = k2 / nb * 6.28 + rand(-0.4, 0.4), lean = rand(0.25, 0.6);
         const cb = srgb(0.26 * dk, 0.44 * dk, 0.16 * dk), ct = srgb(0.58 * dk, 0.8 * dk, 0.36 * dk), b0 = pos.length / 3;
         const ca = Math.cos(a), sa = Math.sin(a);
-        for (let k = 0; k <= 3; k++) {
-          const t = k / 3, ww = w * (1 - t), off = lean * h * t * t;
+        for (let k = 0; k <= 2; k++) {
+          const t = k / 2, ww = w * (1 - t), off = lean * h * t * t;
           const cx = x + ca * off, cz = z + sa * off, y = yb + h * t;
           pos.push(cx - sa * ww, y, cz + ca * ww, cx + sa * ww, y, cz - ca * ww);
           const cc = [lerp(cb[0], ct[0], t), lerp(cb[1], ct[1], t), lerp(cb[2], ct[2], t)]; col.push(...cc, ...cc);
           sw.push(t, t); ph.push(p0, p0);
-          if (k < 3) { const q = b0 + k * 2; idx.push(q, q + 1, q + 2, q + 2, q + 1, q + 3); }
+          if (k < 2) { const q = b0 + k * 2; idx.push(q, q + 1, q + 2, q + 2, q + 1, q + 3); }
         }
       }
     }
@@ -2960,7 +2960,7 @@ function createButterflies() {
     petalMats[k] = Q.low ? new THREE.MeshStandardMaterial(o) : new THREE.MeshPhysicalMaterial({ ...o, sheen: 0.7, sheenRoughness: 0.4, sheenColor: 0xffffff });
     centreMats[k] = new THREE.MeshStandardMaterial({ map: centreTexture(k), roughness: 0.85, envMapIntensity: 0.4 });
   }
-  const centreGeo = domeGeo();
+  const centreGeo = domeGeo(), smallCentreGeo = domeGeo(10, 3);   // carpet flowers are a few pixels across: the florets are in the painting
 
   // ---------- a dense carpet of small flowers (instanced, several colourways per kind) ----------
   // TV: each carpet flower is a flat card with a picture of the real 3D flower, rendered once from above.
@@ -2970,7 +2970,7 @@ function createButterflies() {
     const sc = new THREE.Scene(); sc.environment = scene.environment;
     sc.add(new THREE.HemisphereLight(0xd6e8ff, 0x48602c, 1.05));
     const sl = new THREE.DirectionalLight(0xffe6c2, 1.75); sl.position.copy(sunDir).multiplyScalar(10); sc.add(sl);
-    const K = FLOWER_KINDS[kind], pg = petalGeo(kind, true), cg = centreGeo.clone(); cg.scale(K.cr, K.cr * K.ch, K.cr); cg.translate(0, 0.02, 0);
+    const K = FLOWER_KINDS[kind], pg = petalGeo(kind, true), cg = smallCentreGeo.clone(); cg.scale(K.cr, K.cr * K.ch, K.cr); cg.translate(0, 0.02, 0);
     sc.add(new THREE.Mesh(pg, petalMats[kind]), new THREE.Mesh(cg, centreMats[kind]));
     const oc = new THREE.OrthographicCamera(-1.1, 1.1, 1.1, -1.1, 0.1, 10); oc.position.set(0, 5, 0); oc.up.set(0, 0, -1); oc.lookAt(0, 0, 0);
     const cc = renderer.getClearColor(new THREE.Color()), ca = renderer.getClearAlpha(), tm = renderer.toneMapping;
