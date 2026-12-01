@@ -2647,7 +2647,7 @@ function marginPts(sh, n) {
   return out;
 }
 function wingTexture(kind) {
-  const RES = Q.low ? 256 : 512;
+  const RES = Q.low ? 128 : 256;
   return canvasTex(RES, RES, (g) => {
     g.scale(RES / 256, RES / 256);
     const S = wingShapes(kind);
@@ -2785,13 +2785,13 @@ function centreTexture(kind) {
     }
   });
 }
-function domeGeo() {
-  const g = new THREE.SphereGeometry(1, 32, 10, 0, Math.PI * 2, 0, Math.PI / 2), p = g.attributes.position, uv = g.attributes.uv;
+function domeGeo(around = 24, up = 7) {
+  const g = new THREE.SphereGeometry(1, around, up, 0, Math.PI * 2, 0, Math.PI / 2), p = g.attributes.position, uv = g.attributes.uv;
   for (let i = 0; i < p.count; i++) uv.setXY(i, p.getX(i) * 0.5 + 0.5, p.getZ(i) * 0.5 + 0.5);
   return g;
 }
 function petalGeo(kind, lod) {
-  const K = FLOWER_KINDS[kind], ROWS = lod ? 4 : 9, COLS = lod ? 2 : 4, pos = [], col = [], uv = [], idx = [];
+  const K = FLOWER_KINDS[kind], ROWS = lod ? 3 : 9, COLS = lod ? 2 : 4, pos = [], col = [], uv = [], idx = [];
   const layers = lod ? [{ ...K.layers[0], n: Math.round(K.layers[0].n * 0.8) }] : K.layers;
   for (const Ly of layers) for (let i = 0; i < Ly.n; i++) {
     const th = (i + (Ly.y ? 0.5 : 0)) / Ly.n * Math.PI * 2 + rand(-0.07, 0.07), L = Ly.len * rand(0.9, 1.06), W = K.w * rand(0.9, 1.08);
@@ -2848,7 +2848,7 @@ function createButterflies() {
   scene.environment = skyEnv([0.42, 0.62, 0.92], [0.9, 0.88, 0.8], [0.26, 0.36, 0.18], sunDir);
   const FOG = 0xb8cbb0; scene.background = new THREE.Color(FOG); scene.fog = new THREE.Fog(FOG, DIST + 4, DIST + 30);
   const timeU = { value: 0 };
-  let time = 0, R = 0.36, span = 0.85, layoutAspect = 0, lastFlutter = -1;
+  let time = 0, R = 0.36, span = 0.48, layoutAspect = 0, lastFlutter = -1;
   const catcher = makeShadowCatcher(Q.low ? 256 : 512, Q.low ? 1 : 2, 1.5);
   catcher.setRect(-20, 20, -14, 9);
 
@@ -2890,13 +2890,13 @@ function createButterflies() {
         const x = x0 + rand(-0.05, 0.05), z = z0 + rand(-0.05, 0.05), yb = hgt(x, z), h = rand(0.14, 0.34), w = rand(0.014, 0.026), a = k2 / nb * 6.28 + rand(-0.4, 0.4), lean = rand(0.25, 0.6);
         const cb = srgb(0.26 * dk, 0.44 * dk, 0.16 * dk), ct = srgb(0.58 * dk, 0.8 * dk, 0.36 * dk), b0 = pos.length / 3;
         const ca = Math.cos(a), sa = Math.sin(a);
-        for (let k = 0; k <= 3; k++) {
-          const t = k / 3, ww = w * (1 - t), off = lean * h * t * t;
+        for (let k = 0; k <= 2; k++) {
+          const t = k / 2, ww = w * (1 - t), off = lean * h * t * t;
           const cx = x + ca * off, cz = z + sa * off, y = yb + h * t;
           pos.push(cx - sa * ww, y, cz + ca * ww, cx + sa * ww, y, cz - ca * ww);
           const cc = [lerp(cb[0], ct[0], t), lerp(cb[1], ct[1], t), lerp(cb[2], ct[2], t)]; col.push(...cc, ...cc);
           sw.push(t, t); ph.push(p0, p0);
-          if (k < 3) { const q = b0 + k * 2; idx.push(q, q + 1, q + 2, q + 2, q + 1, q + 3); }
+          if (k < 2) { const q = b0 + k * 2; idx.push(q, q + 1, q + 2, q + 2, q + 1, q + 3); }
         }
       }
     }
@@ -2923,7 +2923,7 @@ function createButterflies() {
     petalMats[k] = Q.low ? new THREE.MeshStandardMaterial(o) : new THREE.MeshPhysicalMaterial({ ...o, sheen: 0.7, sheenRoughness: 0.4, sheenColor: 0xffffff });
     centreMats[k] = new THREE.MeshStandardMaterial({ map: centreTexture(k), roughness: 0.85, envMapIntensity: 0.4 });
   }
-  const centreGeo = domeGeo();
+  const centreGeo = domeGeo(), smallCentreGeo = domeGeo(10, 3);   // carpet flowers are a few pixels across: the florets are in the painting
 
   // ---------- a dense carpet of small flowers (instanced, several colourways per kind) ----------
   {
@@ -2946,7 +2946,7 @@ function createButterflies() {
     const M = DEC.map((D, di) => {
       const n = Math.round(total * D.share), K = FLOWER_KINDS[D.kind];
       const pet = new THREE.InstancedMesh(petalGeo(D.kind, true), petalMats[D.kind], n);
-      const cg = centreGeo.clone(); cg.scale(K.cr, K.cr * K.ch, K.cr); cg.translate(0, 0.02, 0);
+      const cg = smallCentreGeo.clone(); cg.scale(K.cr, K.cr * K.ch, K.cr); cg.translate(0, 0.02, 0);
       const cen = new THREE.InstancedMesh(cg, centreMats[D.kind], n);
       const psh = Q.low ? new THREE.InstancedMesh(new THREE.BufferGeometry(), maskMat(), 0) : new THREE.InstancedMesh(pet.geometry, maskMat(petalTex[D.kind], 0.6), n);
       psh.frustumCulled = false; catcher.scene.add(psh); scene.add(pet, cen);
@@ -3033,7 +3033,7 @@ function createButterflies() {
   function layout() {
     layoutAspect = cam.aspect;
     // same size as the rest of the field; butterflies to match the flowers
-    R = 0.36; span = 0.85;
+    R = 0.36; span = 0.48;   // small butterflies, so many fit
     // the shadow mask covers just what is on screen, for the sharpest result
     const cs = [[-1.08, -1.08], [1.08, -1.08], [-1.08, 1.08], [1.08, 1.08]].map(([x, y]) => atScreen(x, y, 0, new THREE.Vector3()));
     catcher.setRect(Math.min(...cs.map(v => v.x)) - 0.6, Math.max(...cs.map(v => v.x)) + 0.6, Math.min(...cs.map(v => v.z)) - 0.6, Math.max(...cs.map(v => v.z)) + 0.6);
@@ -3091,23 +3091,87 @@ function createButterflies() {
   // ---------- butterflies ----------
   const SPECIES = ['monarch', 'morpho', 'swallow'], BODY = [0x17110c, 0x221d1a, 0x2a2214];
   const texs = SPECIES.map(wingTexture);
+  // ---- all butterflies are drawn with three instanced meshes (wings, bodies, shadows): a dozen cost about as much as one ----
+  const NB_MAX = 24;
+  const atlas = (() => {   // the three wing paintings side by side in one texture
+    const r = texs[0].image.width, c = document.createElement('canvas'); c.width = r * 3; c.height = r;
+    const g = c.getContext('2d'); texs.forEach((t, i) => g.drawImage(t.image, i * r, 0)); texs.forEach(t => t.dispose());
+    const t = new THREE.CanvasTexture(c); t.colorSpace = THREE.SRGBColorSpace; t.anisotropy = 2; return t;
+  })();
+  // wings: two quads hinged on the body axis (z); the vertex shader folds each by its instance's flap angle
+  const wingGeo = (() => {
+    const P = [], U = [], S = [], I = [], NX = 1;
+    for (const side of [1, -1]) {
+      const o = P.length / 3;
+      for (let j = 0; j <= 1; j++) for (let i = 0; i <= NX; i++) {
+        const u = i / NX, v = j;
+        P.push(side * (0.01 + 0.5 * u), 0, (v - 0.5) * 0.5); U.push(u, v); S.push(side);
+      }
+      // the left wing is a mirror image, so its triangles are wound the other way: both tops face up and catch the sun
+      for (let i = 0; i < NX; i++) { const a = o + i, b = o + i + 1, c = o + NX + 1 + i, d = c + 1; if (side > 0) I.push(a, c, b, b, c, d); else I.push(a, b, c, b, d, c); }
+    }
+    const g = new THREE.BufferGeometry();
+    g.setAttribute('position', new THREE.Float32BufferAttribute(P, 3)); g.setAttribute('uv', new THREE.Float32BufferAttribute(U, 2));
+    g.setAttribute('normal', new THREE.Float32BufferAttribute(new Array(P.length).fill(0).map((_, k) => k % 3 === 1 ? 1 : 0), 3));
+    g.setAttribute('aSide', new THREE.Float32BufferAttribute(S, 1)); g.setIndex(I); return g;
+  })();
+  const aFlap = new THREE.InstancedBufferAttribute(new Float32Array(NB_MAX), 1), aSp = new THREE.InstancedBufferAttribute(new Float32Array(NB_MAX), 1), aGlow = new THREE.InstancedBufferAttribute(new Float32Array(NB_MAX), 1);
+  [aFlap, aSp, aGlow].forEach(a => a.setUsage(THREE.DynamicDrawUsage));
+  wingGeo.setAttribute('aFlap', aFlap); wingGeo.setAttribute('aSp', aSp); wingGeo.setAttribute('aGlow', aGlow);
+  const wingMat = new THREE.MeshLambertMaterial({ map: atlas, alphaTest: 0.5, side: THREE.DoubleSide });
+  wingMat.onBeforeCompile = sh => {
+    sh.vertexShader = 'attribute float aSide; attribute float aFlap; attribute float aSp; attribute float aGlow; varying float vGlow;\n' + sh.vertexShader
+      .replace('#include <beginnormal_vertex>', 'vec3 objectNormal = vec3(-sign(position.x) * sin(aFlap), cos(aFlap), 0.0);')
+      .replace('#include <begin_vertex>', 'vec3 transformed = vec3(position.x * cos(aFlap), abs(position.x) * sin(aFlap), position.z);')
+      .replace('#include <uv_vertex>', '#include <uv_vertex>\n vMapUv.x = (aSp + 0.01 + vMapUv.x * 0.98) / 3.0; vGlow = aGlow;');
+    sh.fragmentShader = 'varying float vGlow;\n' + sh.fragmentShader
+      .replace('#include <emissivemap_fragment>', '#include <emissivemap_fragment>\n totalEmissiveRadiance += diffuseColor.rgb * vec3(0.18, 0.55, 1.0) * vGlow;');
+  };
+  const wings = new THREE.InstancedMesh(wingGeo, wingMat, NB_MAX); wings.count = 0; wings.frustumCulled = false; scene.add(wings);
+  // body: thorax, abdomen and head merged into one small low-poly shape
+  const bodyGeo = (() => {
+    // radius along the body (z from the abdomen tip to the head): abdomen, thorax, a narrow neck, head
+    const prof = [[-0.21, 0.004], [-0.17, 0.014], [-0.09, 0.02], [-0.02, 0.026], [0.04, 0.029], [0.07, 0.016], [0.085, 0.021], [0.107, 0.004]];
+    const pts = prof.map(([z, r]) => new THREE.Vector2(r, z));
+    const g = new THREE.LatheGeometry(pts, 6); g.rotateX(Math.PI / 2); g.rotateZ(Math.PI / 6); g.deleteAttribute('uv'); return g;
+  })();
+  const bodies = new THREE.InstancedMesh(bodyGeo, new THREE.MeshLambertMaterial({ color: 0xffffff }), NB_MAX); bodies.count = 0; bodies.frustumCulled = false; scene.add(bodies);
+  // shadows: a soft oval on the grass under each one, as wide as the wings are open, fainter the higher it flies
+  const aK = new THREE.InstancedBufferAttribute(new Float32Array(NB_MAX), 1); aK.setUsage(THREE.DynamicDrawUsage);
+  const blobGeo = new THREE.PlaneGeometry(1, 1).rotateX(-Math.PI / 2); blobGeo.setAttribute('aK', aK);
+  const blobMat = new THREE.ShaderMaterial({
+    vertexShader: `attribute float aK; varying float vK; varying vec2 vUv; void main(){ vUv = uv; vK = aK; gl_Position = projectionMatrix * modelViewMatrix * instanceMatrix * vec4(position, 1.0); }`,
+    fragmentShader: `varying float vK; varying vec2 vUv; void main(){ float d = length(vUv - 0.5) * 2.0; gl_FragColor = vec4(vK * smoothstep(1.0, 0.25, d)); }`,
+    side: THREE.DoubleSide, depthTest: false, depthWrite: false,
+    blending: THREE.CustomBlending, blendEquation: THREE.MaxEquation, blendSrc: THREE.OneFactor, blendDst: THREE.OneFactor,
+  });
+  const blobs = new THREE.InstancedMesh(blobGeo, blobMat, NB_MAX); blobs.count = 0; blobs.frustumCulled = false; catcher.scene.add(blobs);
+  const ZERO_M = new THREE.Matrix4().makeScale(0, 0, 0), bm4 = new THREE.Matrix4(), bsc = new THREE.Vector3(), bq = new THREE.Quaternion(), bpos = new THREE.Vector3(), bfw = new THREE.Vector3(), bodyCol = new THREE.Color();
   const UP0 = new THREE.Vector3(0, 1, 0.42).normalize();   // fly with the wing tops turned to the camera above
-  const shBody = maskMat(null, 1);
   const bfs = [];
   function makeB(si) {
-    const mat = new THREE.MeshStandardMaterial({ map: texs[si], emissiveMap: texs[si], emissive: 0x2f8cff, emissiveIntensity: 0, alphaTest: 0.5, side: THREE.DoubleSide, roughness: 0.65 });
-    const m = makeButterflyMesh(mat, BODY[si]); scene.add(m.root);
-    const smat = maskMat(texs[si], 1);
-    const sh = makeButterflyMesh(smat, 0x000000, shBody); sh.root.matrixAutoUpdate = false;
-    sh.root.children.filter(c => c.isLineSegments).forEach(c => sh.root.remove(c));
-    sh.root.traverse(o => o.frustumCulled = false); catcher.scene.add(sh.root);
-    const b = { si, mat, smat, sh, ...m, p: new THREE.Vector3(), v: new THREE.Vector3(), q: new THREE.Quaternion(), rp: new THREE.Vector3(), fwd: new THREE.Vector3(1, 0, 0),
+    const idx = bfs.length;
+    const b = { idx, si, vis: true, p: new THREE.Vector3(), v: new THREE.Vector3(), q: new THREE.Quaternion(), rp: new THREE.Vector3(), fwd: new THREE.Vector3(1, 0, 0),
       ph: Math.random() * 6.28, freq: 7, a: 0.4, gl: 0, glideT: 0, state: 'fly', t: 0, target: new THREE.Vector3(), tgtT: 0, landCD: rand(2, 6), seed: rand(0, 50),
       flower: null, perchQ: new THREE.Quaternion(), perchT: 0, bask: rand(0, 6), dodgeT: 0, zig: new THREE.Vector3(), zigT: 0, bank: 0, chase: null, hop: false, lastF: null, appT: 0, orb: 0, orbDir: 1, flickT: 0, yawV: 0, landDur: 0.5,
       escDir: new THREE.Vector3(), fromP: new THREE.Vector3(), fromQ: new THREE.Quaternion() };
-    bfs.push(b); return b;
+    bfs.push(b); wings.count = bodies.count = blobs.count = bfs.length; setSpecies(b, si); return b;
   }
-  function setSpecies(b, si) { b.si = si; b.mat.map = texs[si]; b.mat.emissiveMap = texs[si]; b.mat.emissiveIntensity = 0; b.bmat.color.setHex(BODY[si]); b.mat.needsUpdate = true; b.smat.uniforms.uMap.value = texs[si]; }
+  function setSpecies(b, si) { b.si = si; aSp.array[b.idx] = si; aSp.needsUpdate = true; bodies.setColorAt(b.idx, bodyCol.setHex(BODY[si])); bodies.instanceColor.needsUpdate = true; }
+  // write one butterfly's pose into the three instanced meshes
+  function drawB(b, glow) {
+    const i = b.idx;
+    if (!b.vis) { wings.setMatrixAt(i, ZERO_M); bodies.setMatrixAt(i, ZERO_M); blobs.setMatrixAt(i, ZERO_M); }
+    else {
+      bm4.compose(b.rp, b.q, bsc.setScalar(span)); wings.setMatrixAt(i, bm4); bodies.setMatrixAt(i, bm4);
+      const h = Math.max(0, heightOf(b.rp)), t = h / sunDir.y;
+      bpos.set(b.rp.x - sunDir.x * t, 0, b.rp.z - sunDir.z * t); bpos.y = hgt(bpos.x, bpos.z) + 0.01;
+      bfw.set(0, 0, 1).applyQuaternion(b.q); bq.setFromAxisAngle(UP, Math.atan2(bfw.x, bfw.z));
+      bm4.compose(bpos, bq, bsc.set(span * (0.3 + 0.75 * Math.abs(Math.cos(b.a))), 1, span * 0.5)); blobs.setMatrixAt(i, bm4);
+      aK.array[i] = 0.85 * Math.exp(-h * 0.28);
+    }
+    aFlap.array[i] = b.a; aGlow.array[i] = glow;
+  }
   const heightOf = p => p.y - hgt(p.x, p.z);
   function pickTarget(b) { atScreen(rand(-0.8, 0.8), rand(-0.72, 0.75), rand(0.7, 2.6), b.target); b.tgtT = rand(2.5, 5); }
   function clampTarget(b) {
@@ -3145,7 +3209,7 @@ function createButterflies() {
     const side = Math.random() < 0.5 ? -1 : 1;
     if (Math.random() < 0.7) atScreen(side * 1.25, rand(-0.6, 0.7), rand(1, 2.2), b.p); else atScreen(rand(-0.7, 0.7), 1.2, rand(1, 2.2), b.p);
     pickTarget(b); b.v.copy(b.target).sub(b.p).setLength(1.8);
-    b.state = 'fly'; b.dodgeT = 0; b.landCD = rand(1.5, 4); b.root.visible = true; b.sh.root.visible = true; b.flower = null; b.chase = null;
+    b.state = 'fly'; b.dodgeT = 0; b.landCD = rand(1.5, 4); b.vis = true; b.flower = null; b.chase = null;
     b.q.copy(orient(b, b.v, new THREE.Quaternion()));
   }
   const fw = new THREE.Vector3(), rt = new THREE.Vector3(), up2 = new THREE.Vector3(), tq = new THREE.Quaternion(), des = new THREE.Vector3(), tv = new THREE.Vector3(), e1 = new THREE.Vector3(), e2 = new THREE.Vector3(), aim = new THREE.Vector3(), qy = new THREE.Quaternion();
@@ -3255,7 +3319,7 @@ function createButterflies() {
       des.copy(b.escDir).multiplyScalar(2).add(b.p);
       flapFly(b, dt, des, { freq: 13, steer: 2.5, jit: 0.45, pow: 1.15, drag: 1.6 });
       b.gl = 0; b.q.slerp(orient(b, b.v, tq), 1 - Math.exp(-dt * 9));
-      if (offscreen(b.p)) { b.state = 'gone'; b.t2 = rand(1.5, 3.5); b.root.visible = false; b.sh.root.visible = false; return; }
+      if (offscreen(b.p)) { b.state = 'gone'; b.t2 = rand(1.5, 3.5); b.vis = false; drawB(b, 0); return; }
     }
     // wings: a beat timed with the pushes in flight; on a flower swallowtails keep fluttering while they sip,
     // the others bask - opening and closing slowly with the odd quick flick
@@ -3266,15 +3330,11 @@ function createButterflies() {
         else { a = 0.12 + 1.2 * Math.pow(0.5 + 0.5 * Math.sin(b.bask * 1.15), 3); if (Math.random() < dt * 0.18) { b.flickT = rand(0.3, 0.7); b.ph = 0; } }
       }
     } else a = lerp(0.42 + 0.9 * Math.cos(b.ph), b.state === 'land' ? 0.85 : 0.18, b.state === 'land' ? b.t / b.landDur : b.gl);
-    b.a = a; b.wR.rotation.z = a; b.wL.rotation.z = -a;
-    b.rp.copy(b.p);
-    b.root.position.copy(b.rp); b.root.quaternion.copy(b.q); b.root.scale.setScalar(span);
-    if (b.si === 1) { up2.copy(UP).applyQuaternion(b.q); const fc = Math.max(0, up2.dot(camDir)) * Math.max(0, Math.cos(a)); b.mat.emissiveIntensity = 0.1 + 0.6 * fc * fc * fc; }
-    // its shadow on the grass: same wings, flattened along the sunlight, fainter the higher it flies
-    b.sh.wR.rotation.z = a; b.sh.wL.rotation.z = -a;
-    b.root.updateMatrix(); groundShadow(b.rp);
-    b.sh.root.matrix.multiplyMatrices(shM, b.root.matrix); b.sh.root.matrixWorldNeedsUpdate = true;
-    b.smat.uniforms.uK.value = Math.exp(-Math.max(0, heightOf(b.rp)) * 0.28);
+    b.a = a; b.rp.copy(b.p);
+    // the morpho flashes blue when its open wings face the camera
+    let glow = 0;
+    if (b.si === 1) { up2.copy(UP).applyQuaternion(b.q); const fc = Math.max(0, up2.dot(camDir)) * Math.max(0, Math.cos(a)); glow = 0.1 + 0.6 * fc * fc * fc; }
+    drawB(b, glow);
   }
 
   // ---------- touch: nearby butterflies dodge, a direct hit sends one off screen ----------
@@ -3319,7 +3379,7 @@ function createButterflies() {
   // ---------- start: a few sitting on flowers, the rest in the air ----------
   cam.aspect = W / H; cam.updateProjectionMatrix(); cam.updateMatrixWorld();
   layout(); updateFlowers(1 / 60);
-  const count = 3 + Math.floor(Math.random() * 3), sp = [0, 1, 2].sort(() => Math.random() - 0.5);
+  const count = (Q.low ? 12 : 14) + Math.floor(Math.random() * 3), sp = [0, 1, 2].sort(() => Math.random() - 0.5);   // a flutter of small ones
   for (let i = 0; i < count; i++) {
     const b = makeB(i < 3 ? sp[i] : Math.floor(Math.random() * 3));
     if (i < Math.floor(count / 2)) { perchOn(b, flowers[i]); b.perchT = rand(1.5, 5); perchPos(flowers[i], b.p); }
@@ -3330,6 +3390,8 @@ function createButterflies() {
     const h = Math.min(dt, 1 / 30);
     updateFlowers(h);
     for (const b of bfs) updateB(b, h);
+    wings.instanceMatrix.needsUpdate = bodies.instanceMatrix.needsUpdate = blobs.instanceMatrix.needsUpdate = true;
+    aFlap.needsUpdate = aGlow.needsUpdate = aK.needsUpdate = true;
   }
   function resize() {
     cam.aspect = W / H; cam.updateProjectionMatrix(); cam.updateMatrixWorld();
@@ -3339,12 +3401,18 @@ function createButterflies() {
     }
   }
   function render() { catcher.render(); renderer.render(scene, cam); }
-  return { scene, cam, update, touch, resize, render, extra: [catcher.scene], targets: () => catcher.targets, ambient: 'wind', toneMapping: THREE.ACESFilmicToneMapping };
+  const autoTarget = () => {
+    const live = bfs.filter(b => b.state !== 'gone' && b.state !== 'escape');
+    if (!live.length) return null;
+    const b = live[Math.floor(Math.random() * live.length)], s = toScreen(b.rp, cam);
+    return { x: s.x, y: s.y, ok: true };
+  };
+  return { autoTarget, scene, cam, update, touch, resize, render, extra: [catcher.scene], targets: () => catcher.targets, ambient: 'wind', toneMapping: THREE.ACESFilmicToneMapping };
 }
 
 // =====================================================================
 // APP SHELL
-// =====================================================================
+
 function createAquariumFrame() {
   const frame = document.createElement('iframe');
   frame.className = 'aquarium-frame'; frame.title = '열대어 수족관'; frame.tabIndex = -1;

@@ -2684,7 +2684,7 @@ function marginPts(sh, n) {
   return out;
 }
 function wingTexture(kind) {
-  const RES = Q.low ? 256 : 512;
+  const RES = Q.low ? 128 : 256;
   return canvasTex(RES, RES, (g) => {
     g.scale(RES / 256, RES / 256);
     const S = wingShapes(kind);
@@ -2822,13 +2822,13 @@ function centreTexture(kind) {
     }
   });
 }
-function domeGeo() {
-  const g = new THREE.SphereGeometry(1, 32, 10, 0, Math.PI * 2, 0, Math.PI / 2), p = g.attributes.position, uv = g.attributes.uv;
+function domeGeo(around = 24, up = 7) {
+  const g = new THREE.SphereGeometry(1, around, up, 0, Math.PI * 2, 0, Math.PI / 2), p = g.attributes.position, uv = g.attributes.uv;
   for (let i = 0; i < p.count; i++) uv.setXY(i, p.getX(i) * 0.5 + 0.5, p.getZ(i) * 0.5 + 0.5);
   return g;
 }
 function petalGeo(kind, lod) {
-  const K = FLOWER_KINDS[kind], ROWS = lod ? 4 : 9, COLS = lod ? 2 : 4, pos = [], col = [], uv = [], idx = [];
+  const K = FLOWER_KINDS[kind], ROWS = lod ? 3 : 9, COLS = lod ? 2 : 4, pos = [], col = [], uv = [], idx = [];
   const layers = lod ? [{ ...K.layers[0], n: Math.round(K.layers[0].n * 0.8) }] : K.layers;
   for (const Ly of layers) for (let i = 0; i < Ly.n; i++) {
     const th = (i + (Ly.y ? 0.5 : 0)) / Ly.n * Math.PI * 2 + rand(-0.07, 0.07), L = Ly.len * rand(0.9, 1.06), W = K.w * rand(0.9, 1.08);
@@ -2885,7 +2885,7 @@ function createButterflies() {
   scene.environment = skyEnv([0.42, 0.62, 0.92], [0.9, 0.88, 0.8], [0.26, 0.36, 0.18], sunDir);
   const FOG = 0xb8cbb0; scene.background = new THREE.Color(FOG); scene.fog = new THREE.Fog(FOG, DIST + 4, DIST + 30);
   const timeU = { value: 0 };
-  let time = 0, R = 0.36, span = 0.55, layoutAspect = 0, lastFlutter = -1;
+  let time = 0, R = 0.36, span = 0.44, layoutAspect = 0, lastFlutter = -1;
   const catcher = makeShadowCatcher(Q.low ? 256 : 512, Q.low ? 1 : 2, 1.5);
   catcher.setRect(-20, 20, -14, 9);
 
@@ -2927,13 +2927,13 @@ function createButterflies() {
         const x = x0 + rand(-0.05, 0.05), z = z0 + rand(-0.05, 0.05), yb = hgt(x, z), h = rand(0.14, 0.34), w = rand(0.014, 0.026), a = k2 / nb * 6.28 + rand(-0.4, 0.4), lean = rand(0.25, 0.6);
         const cb = srgb(0.26 * dk, 0.44 * dk, 0.16 * dk), ct = srgb(0.58 * dk, 0.8 * dk, 0.36 * dk), b0 = pos.length / 3;
         const ca = Math.cos(a), sa = Math.sin(a);
-        for (let k = 0; k <= 3; k++) {
-          const t = k / 3, ww = w * (1 - t), off = lean * h * t * t;
+        for (let k = 0; k <= 2; k++) {
+          const t = k / 2, ww = w * (1 - t), off = lean * h * t * t;
           const cx = x + ca * off, cz = z + sa * off, y = yb + h * t;
           pos.push(cx - sa * ww, y, cz + ca * ww, cx + sa * ww, y, cz - ca * ww);
           const cc = [lerp(cb[0], ct[0], t), lerp(cb[1], ct[1], t), lerp(cb[2], ct[2], t)]; col.push(...cc, ...cc);
           sw.push(t, t); ph.push(p0, p0);
-          if (k < 3) { const q = b0 + k * 2; idx.push(q, q + 1, q + 2, q + 2, q + 1, q + 3); }
+          if (k < 2) { const q = b0 + k * 2; idx.push(q, q + 1, q + 2, q + 2, q + 1, q + 3); }
         }
       }
     }
@@ -2960,7 +2960,7 @@ function createButterflies() {
     petalMats[k] = Q.low ? new THREE.MeshStandardMaterial(o) : new THREE.MeshPhysicalMaterial({ ...o, sheen: 0.7, sheenRoughness: 0.4, sheenColor: 0xffffff });
     centreMats[k] = new THREE.MeshStandardMaterial({ map: centreTexture(k), roughness: 0.85, envMapIntensity: 0.4 });
   }
-  const centreGeo = domeGeo();
+  const centreGeo = domeGeo(), smallCentreGeo = domeGeo(10, 3);   // carpet flowers are a few pixels across: the florets are in the painting
 
   // ---------- a dense carpet of small flowers (instanced, several colourways per kind) ----------
   // TV: each carpet flower is a flat card with a picture of the real 3D flower, rendered once from above.
@@ -2970,7 +2970,7 @@ function createButterflies() {
     const sc = new THREE.Scene(); sc.environment = scene.environment;
     sc.add(new THREE.HemisphereLight(0xd6e8ff, 0x48602c, 1.05));
     const sl = new THREE.DirectionalLight(0xffe6c2, 1.75); sl.position.copy(sunDir).multiplyScalar(10); sc.add(sl);
-    const K = FLOWER_KINDS[kind], pg = petalGeo(kind, true), cg = centreGeo.clone(); cg.scale(K.cr, K.cr * K.ch, K.cr); cg.translate(0, 0.02, 0);
+    const K = FLOWER_KINDS[kind], pg = petalGeo(kind, true), cg = smallCentreGeo.clone(); cg.scale(K.cr, K.cr * K.ch, K.cr); cg.translate(0, 0.02, 0);
     sc.add(new THREE.Mesh(pg, petalMats[kind]), new THREE.Mesh(cg, centreMats[kind]));
     const oc = new THREE.OrthographicCamera(-1.1, 1.1, 1.1, -1.1, 0.1, 10); oc.position.set(0, 5, 0); oc.up.set(0, 0, -1); oc.lookAt(0, 0, 0);
     const cc = renderer.getClearColor(new THREE.Color()), ca = renderer.getClearAlpha(), tm = renderer.toneMapping;
@@ -3086,7 +3086,7 @@ function createButterflies() {
   function layout() {
     layoutAspect = cam.aspect;
     // same size as the rest of the field; butterflies to match the flowers
-    R = 0.36; span = 0.55;   // butterflies a third smaller than before, so more of them fit
+    R = 0.36; span = 0.44;   // small butterflies, so many fit
     // the shadow mask covers just what is on screen, for the sharpest result
     const cs = [[-1.08, -1.08], [1.08, -1.08], [-1.08, 1.08], [1.08, 1.08]].map(([x, y]) => atScreen(x, y, 0, new THREE.Vector3()));
     catcher.setRect(Math.min(...cs.map(v => v.x)) - 0.6, Math.max(...cs.map(v => v.x)) + 0.6, Math.min(...cs.map(v => v.z)) - 0.6, Math.max(...cs.map(v => v.z)) + 0.6);
@@ -3145,7 +3145,7 @@ function createButterflies() {
   const SPECIES = ['monarch', 'morpho', 'swallow'], BODY = [0x17110c, 0x221d1a, 0x2a2214];
   const texs = SPECIES.map(wingTexture);
   // ---- all butterflies are drawn with three instanced meshes (wings, bodies, shadows): a dozen cost about as much as one ----
-  const NB_MAX = 16;
+  const NB_MAX = 24;
   const atlas = (() => {   // the three wing paintings side by side in one texture
     const r = texs[0].image.width, c = document.createElement('canvas'); c.width = r * 3; c.height = r;
     const g = c.getContext('2d'); texs.forEach((t, i) => g.drawImage(t.image, i * r, 0)); texs.forEach(t => t.dispose());
@@ -3153,7 +3153,7 @@ function createButterflies() {
   })();
   // wings: two quads hinged on the body axis (z); the vertex shader folds each by its instance's flap angle
   const wingGeo = (() => {
-    const P = [], U = [], S = [], I = [], NX = 4;
+    const P = [], U = [], S = [], I = [], NX = 1;
     for (const side of [1, -1]) {
       const o = P.length / 3;
       for (let j = 0; j <= 1; j++) for (let i = 0; i <= NX; i++) {
@@ -3183,12 +3183,10 @@ function createButterflies() {
   const wings = new THREE.InstancedMesh(wingGeo, wingMat, NB_MAX); wings.count = 0; wings.frustumCulled = false; scene.add(wings);
   // body: thorax, abdomen and head merged into one small low-poly shape
   const bodyGeo = (() => {
-    const parts = [[0.03, 0.028, 0.06, 0.02, 0], [0.021, 0.02, 0.11, -0.1, -0.004], [0.022, 0.022, 0.022, 0.085, 0]], P = [], N = [];
-    for (const [sx, sy, sz, z, y] of parts) {
-      const g = new THREE.SphereGeometry(1, 7, 5).toNonIndexed(); g.scale(sx, sy, sz); g.translate(0, y, z);
-      P.push(...g.attributes.position.array); N.push(...g.attributes.normal.array); g.dispose();
-    }
-    const g = new THREE.BufferGeometry(); g.setAttribute('position', new THREE.Float32BufferAttribute(P, 3)); g.setAttribute('normal', new THREE.Float32BufferAttribute(N, 3)); return g;
+    // radius along the body (z from the abdomen tip to the head): abdomen, thorax, a narrow neck, head
+    const prof = [[-0.21, 0.004], [-0.17, 0.014], [-0.09, 0.02], [-0.02, 0.026], [0.04, 0.029], [0.07, 0.016], [0.085, 0.021], [0.107, 0.004]];
+    const pts = prof.map(([z, r]) => new THREE.Vector2(r, z));
+    const g = new THREE.LatheGeometry(pts, 6); g.rotateX(Math.PI / 2); g.rotateZ(Math.PI / 6); g.deleteAttribute('uv'); return g;
   })();
   const bodies = new THREE.InstancedMesh(bodyGeo, new THREE.MeshLambertMaterial({ color: 0xffffff }), NB_MAX); bodies.count = 0; bodies.frustumCulled = false; scene.add(bodies);
   // shadows: a soft oval on the grass under each one, as wide as the wings are open, fainter the higher it flies
@@ -3434,7 +3432,7 @@ function createButterflies() {
   // ---------- start: a few sitting on flowers, the rest in the air ----------
   cam.aspect = W / H; cam.updateProjectionMatrix(); cam.updateMatrixWorld();
   layout(); updateFlowers(1 / 60);
-  const count = 10 + Math.floor(Math.random() * 3), sp = [0, 1, 2].sort(() => Math.random() - 0.5);   // 10–12 small ones
+  const count = 18 + Math.floor(Math.random() * 4), sp = [0, 1, 2].sort(() => Math.random() - 0.5);   // 18–21 small ones
   for (let i = 0; i < count; i++) {
     const b = makeB(i < 3 ? sp[i] : Math.floor(Math.random() * 3));
     if (i < Math.floor(count / 2)) { perchOn(b, flowers[i]); b.perchT = rand(1.5, 5); perchPos(flowers[i], b.p); }
