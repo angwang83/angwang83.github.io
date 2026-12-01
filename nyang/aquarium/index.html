@@ -277,8 +277,85 @@ function makeFish(record, maps, phase, amount, flutter){
   return model;
 }
 
+const causticTile=12;
+function makeCausticBake(time,light){
+  const T=causticTile, step=2*Math.PI/T;
+  const k=(x,y)=>`vec2(${(Math.round(x/step)*step).toFixed(5)},${(Math.round(y/step)*step).toFixed(5)})`;
+  const per=f=>(Math.round(f*T)/T).toFixed(5);
+  const scene=new THREE.Scene(), camera=new THREE.Camera();
+  const material=new THREE.ShaderMaterial({
+    depthTest:false,depthWrite:false,
+    uniforms:{time,noiseLevel:light.noiseLevel},
+    vertexShader:'varying vec2 tileUV; void main(){tileUV=uv;gl_Position=vec4(position.xy,0.,1.);}',
+    fragmentShader:`
+      varying vec2 tileUV;
+      uniform float time,noiseLevel;
+      float lightHash(vec2 p){
+        vec3 q=fract(vec3(p.xyx)*vec3(.1031,.11369,.13787));
+        q+=dot(q,q.yzx+19.19);
+        return fract((q.x+q.y)*q.z);
+      }
+      // value noise and cells that wrap every n units, so the map tiles seamlessly
+      float wrapNoise(vec2 p,float n){
+        vec2 cell=floor(p),f=fract(p);
+        f=f*f*(3.-2.*f);
+        float a=lightHash(mod(cell,n)),b=lightHash(mod(cell+vec2(1.,0.),n));
+        float c=lightHash(mod(cell+vec2(0.,1.),n)),d=lightHash(mod(cell+1.,n));
+        return mix(mix(a,b,f.x),mix(c,d,f.x),f.y);
+      }
+      float wrapCells(vec2 p,float n){
+        vec2 cell=floor(p), local=fract(p);
+        float nearest=8., next=8.;
+        for(int y=-1;y<=1;y++)for(int x=-1;x<=1;x++){
+          vec2 offset=vec2(float(x),float(y)), id=mod(cell+offset,n);
+          vec2 seed=vec2(lightHash(id),lightHash(id+vec2(31.7,17.3)));
+          vec2 delta=offset+mix(vec2(.20),vec2(.80),seed)-local;
+          float d2=dot(delta,delta);
+          next=min(next,max(nearest,d2)); nearest=min(nearest,d2);
+        }
+        return sqrt(next)-sqrt(nearest);
+      }
+      void main(){
+        const float T=${T.toFixed(1)};
+        vec2 p=tileUV*T;
+        vec2 wave=vec2(sin(dot(p,${k(.87,2.68)})-time*.78),sin(dot(p,${k(2.51,-1.08)})+time*.66));
+        vec2 swell=vec2(sin(dot(p,${k(-1.37,1.64)})+time*.51),sin(dot(p,${k(1.59,1.28)})-time*.56));
+        vec2 ripple=vec2(sin(dot(p,${k(2.15,-3.03)})+time*.91),sin(dot(p,${k(3.27,1.46)})-time*.84));
+        vec2 flow=p+.245*wave+.170*swell+.071*ripple+vec2(.067,-.047)*time;
+        float gs=${per(4.6)};
+        vec2 grainUV=p*gs+vec2(.26,-.19)*time;
+        vec2 grain=vec2(wrapNoise(grainUV,gs*T),wrapNoise(grainUV+vec2(13.,26.),gs*T))-.5;
+        flow+=grain*.17*noiseLevel;
+        float edge=wrapCells(flow,T);
+        float localWidth=wrapNoise(p*${per(1.8)}+vec2(.14,.09)*time,${per(1.8)}*T);
+        float largeGrain=wrapNoise(p*${per(2.4)}+vec2(.08,-.13)*time,${per(2.4)}*T);
+        float fs=${per(4.6*2.1)};
+        float fineGrain=wrapNoise(p*fs+vec2(.26,-.19)*2.1*time+vec2(7.,2.),fs*T);
+        float variation=mix(1.,.49+.82*largeGrain+.44*(fineGrain-.5),noiseLevel);
+        gl_FragColor=vec4(edge,localWidth,variation,1.);
+      }`
+  });
+  const quad=new THREE.Mesh(new THREE.PlaneGeometry(2,2),material); quad.frustumCulled=false; scene.add(quad);
+  let target=null, frame=0;
+  // the pattern drifts slowly, so refreshing it every other frame is not visible
+  return renderer=>{
+    if(target&&(frame++&1))return;
+    if(!target){
+      target=new THREE.WebGLRenderTarget(256,256,{
+        type:renderer.extensions.has('EXT_color_buffer_float')?THREE.HalfFloatType:THREE.UnsignedByteType,
+        wrapS:THREE.RepeatWrapping,wrapT:THREE.RepeatWrapping,depthBuffer:false,
+        minFilter:THREE.LinearFilter,magFilter:THREE.LinearFilter,generateMipmaps:false
+      });
+      light.causticMap.value=target.texture;
+    }
+    const previous=renderer.getRenderTarget();
+    renderer.setRenderTarget(target); renderer.render(scene,camera); renderer.setRenderTarget(previous);
+  };
+}
+
 const waterProjection=`
   uniform float patternSize,edgeSoftness,causticBlur,strengthFactor,noiseLevel,additiveLevel,daylight,effectDetail;
+  uniform sampler2D causticMap;
   float lightHash(vec2 p){
     vec3 q=fract(vec3(p.xyx)*vec3(.1031,.11369,.13787));
     q+=dot(q,q.yzx+19.19);
@@ -318,36 +395,23 @@ const waterProjection=`
     return (1.-smoothstep(shoreline-.172,shoreline,screen.y))*smoothstep(-2.6,.95,z);
   }
 
+  // The cell pattern is baked once per frame into causticMap (see makeCausticBake); each surface reads
+  // the edge distance from it and shapes the line with its own softness and anti-aliasing.
   vec2 waterLight(vec2 surface,float time,float softness){
     if(effectDetail<.5)return vec2(0.);
     vec2 p=surface/(.27*patternSize);
-    vec2 wave=vec2(sin(dot(p,vec2(.87,2.68))-time*.78),
-                   sin(dot(p,vec2(2.51,-1.08))+time*.66));
-    vec2 swell=vec2(sin(dot(p,vec2(-1.37,1.64))+time*.51),
-                    sin(dot(p,vec2(1.59,1.28))-time*.56));
-    vec2 ripple=vec2(sin(dot(p,vec2(2.15,-3.03))+time*.91),
-                     sin(dot(p,vec2(3.27,1.46))-time*.84));
-    vec2 flow=p+.245*wave+.170*swell+.071*ripple+vec2(.067,-.047)*time;
-    float footprint=max(length(dFdx(flow)),length(dFdy(flow)));
-    // Small coherent movements roughen the same line instead of drawing a second one.
-    vec2 grainUV=p*4.6+vec2(.26,-.19)*time;
-    float grainFade=1.-smoothstep(.19,.72,length(fwidth(grainUV)));
-    vec2 grain=vec2(lightNoise(grainUV), lightNoise(grainUV+vec2(13.8,25.6)))-.5;
-    flow+=grain*.17*noiseLevel*grainFade;
-    float edge=cellBoundary(flow);
-    float localWidth=lightNoise(p*1.8+vec2(.14,.09)*time);
-    float width=(.032+.027*softness+.041*edgeSoftness)*mix(.77,1.21,localWidth);
+    vec3 baked=textureLod(causticMap,p/${causticTile.toFixed(1)},0.).rgb;
+    float footprint=max(length(dFdx(p)),length(dFdy(p)))*1.2;
+    float edge=baked.r;
+    float width=(.032+.027*softness+.041*edgeSoftness)*mix(.77,1.21,baked.g);
     float antialias=min(.16,footprint)*.40;
     float crisp=1.-smoothstep(max(0.,width*.36-antialias),width+antialias,edge);
     float spread=width*(.62+1.10*causticBlur)+antialias;
     float blurred=.78*exp(-1.4*pow(edge/max(.012,spread),2.));
     float ridge=mix(crisp,blurred,causticBlur);
     float visibility=1.-smoothstep(.13,.41,footprint);
-    float largeGrain=lightNoise(p*2.4+vec2(.08,-.13)*time);
-    float fineGrain=lightNoise(grainUV*2.1+vec2(7.4,1.8));
-    float variation=mix(1.,.49+.82*largeGrain+.44*(fineGrain-.5)*grainFade,noiseLevel);
     float shade=smoothstep(.12,.55,edge)*visibility;
-    return vec2(ridge*visibility*variation,shade);
+    return vec2(ridge*visibility*baked.b,shade);
   }
 
   vec3 additiveCaustic(float focus,float receiver){
@@ -1067,7 +1131,8 @@ function createAquarium(reefMaps,sandMap,settings=defaultSettings()) {
   let effectTier=2,fishLimit=maxFish;
   const effectDetail={value:effectTier};
   const light={daylight,effectDetail,patternSize:{value:settings.patternSize},edgeSoftness:{value:settings.softness},causticBlur:{value:settings.blur},strengthFactor:{value:settings.strength},
-    additiveLevel:{value:settings.additive},noiseLevel:{value:settings.noise}};
+    additiveLevel:{value:settings.additive},noiseLevel:{value:settings.noise},causticMap:{value:null}};
+  const bakeCaustics=makeCausticBake(time,light);
 
   scene.add(new THREE.HemisphereLight(0xe9f9ff,0xabc7ce,2.36));
   const sun=new THREE.DirectionalLight(0xfff1dd,1.48);
@@ -1247,7 +1312,7 @@ function createAquarium(reefMaps,sandMap,settings=defaultSettings()) {
     }
     return {ok:false};
   }
-  return {scene,cam,resize,update,touch,ripples,setPerformance,autoTarget};
+  return {scene,cam,resize,update,touch,ripples,setPerformance,autoTarget,bake:renderer=>{if(effectTier>0)bakeCaustics(renderer);}};
 }
 
 const status=document.querySelector('p');
@@ -1328,6 +1393,7 @@ async function openAquarium(){
       resizeBuffer();
     }
     function render(){
+      toy.bake(renderer);
       if(effective.effects===2)refraction.render(toy);else renderer.render(toy.scene,toy.cam);
     }
     W=Math.max(1,innerWidth);H=Math.max(1,innerHeight);
