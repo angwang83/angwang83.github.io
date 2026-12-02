@@ -5,10 +5,13 @@ html,body{margin:0;overflow:hidden;background:#063e4a;color:white;font:16px syst
 <script type="module">
 const localEngine=new URL('../three.module.js',location.href);
 const engine=location.hostname==='appassets.androidplatform.net'?localEngine.href:'https://cdn.jsdelivr.net/npm/three@0.169.0/build/three.module.js';
-const THREE=await import(engine).catch(()=>import(localEngine.href));
+const THREE=await import(engine).catch(()=>import(localEngine.href)).catch(error=>{
+  if(parent!==window)parent.postMessage({type:'aquarium-error',reason:'3D 엔진(three.js)을 불러오지 못했어요'},location.origin==='null'?'*':location.origin);
+  throw error;
+});
 const isEmbedded=parent!==window;
 const parentOrigin=location.origin==='null'?'*':location.origin;
-const tellParent=type=>{if(isEmbedded)parent.postMessage({type},parentOrigin);};
+const tellParent=(type,extra)=>{if(isEmbedded)parent.postMessage({type,...extra},parentOrigin);};
 addEventListener('keydown',event=>{
   if(isEmbedded&&['Escape','Backspace','GoBack','BrowserBack'].includes(event.key)){
     event.preventDefault();tellParent('aquarium-back');
@@ -1321,7 +1324,8 @@ async function openAquarium(){
     let loaded=0;
     const loader=new THREE.TextureLoader();
     async function texture(url,anisotropy=4){
-      const map=await loader.loadAsync(url);
+      const map=await loader.loadAsync(url).catch(()=>{throw new Error('이미지를 불러오지 못했어요: '+url.split('/').pop());});
+      tellParent('aquarium-progress');
       map.colorSpace=THREE.SRGBColorSpace;
       map.anisotropy=anisotropy;
       return map;
@@ -1341,6 +1345,7 @@ async function openAquarium(){
       return [id,Object.fromEntries(entries)];
     }));
     Object.assign(fishMaps,Object.fromEntries(maps));
+    tellParent('aquarium-progress');
     const renderer=new THREE.WebGLRenderer({antialias:true});
     renderer.toneMapping=THREE.ACESFilmicToneMapping;
     renderer.toneMappingExposure=1.02;
@@ -1406,6 +1411,7 @@ async function openAquarium(){
     status.remove();
     tellParent('aquarium-ready');
     renderer.setAnimationLoop(now=>{
+      if(now-last<10)return;   // 고주사율 화면에서 약 60fps로 제한 (배터리·발열)
       const frameTime=now-last;
       last=now;
       observeFrame(frameTime);
@@ -1415,7 +1421,7 @@ async function openAquarium(){
   } catch(error){
     status.textContent='수족관을 시작할 수 없습니다. 압축을 푼 뒤 WebGL 2를 지원하는 Chrome 또는 Edge에서 열어 주세요.';
     console.error(error);
-    tellParent('aquarium-error');
+    tellParent('aquarium-error',{reason:String(error&&error.message||error).slice(0,120)});
   }
 }
 openAquarium();
