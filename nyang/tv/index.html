@@ -999,9 +999,6 @@ function addCaustics(mat, scales = false) {
         diffuseColor.rgb=diffuseColor.rgb*waterTransmission+vec3(.008,.021,.020)*(1.-waterTransmission.g);
       `)
       .replace('#include <emissivemap_fragment>', `#include <emissivemap_fragment>
-        float litFace=smoothstep(.04,.68,dot(normalize(normal), normalize(mat3(viewMatrix)*vec3(-.28,.91,-.30))));
-        float caustic=pondFocus(vCW.xz,uCT,pondDepth)*litFace;
-        totalEmissiveRadiance += diffuseColor.rgb * caustic * .16;
       `);
     if(scales&&!Q.low)sh.fragmentShader=sh.fragmentShader.replace('#include <normal_fragment_maps>', `#include <normal_fragment_maps>
       vec2 uv=vMapUv;
@@ -1532,12 +1529,11 @@ function createKoi() {
       void main(){
         vec2 p = vW.xz;
         vec3 tex = texture2D(uTex, p/7.0).rgb;
-        float caus=pondFocus(p,uTime,3.0);
         float vig=1.0-.32*smoothstep(3.0,12.0,length(p));
         float sh=shadowAt(vW);
         vec2 lightPatch=(p+vec2(1.7,2.4))*vec2(.135,.11);
         float sunPool=exp(-dot(lightPatch,lightPatch));
-        vec3 transmitted=tex*vec3(.62,.77,.70)*(.82+.21*sunPool+.25*caus*(1.-.95*sh));
+        vec3 transmitted=tex*vec3(.62,.77,.70)*(.84+.21*sunPool);
         gl_FragColor=vec4(transmitted*vig*(1.-.63*sh)+vec3(.009,.017,.017),1.0);
       }`
   });
