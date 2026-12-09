@@ -1213,7 +1213,7 @@ function finTexture() {
 }
 function buildKoi(type, seed) {
   const bp = [], buv = [], bi = [];
-  const R=42, S=20;   // 몸통 링 42 × 둘레 20 (TV와 같음). 화면에서 작아 60×28과 차이가 안 보이고 매 프레임 CPU 변형·노멀 계산이 줄어요
+  const R=Q.low?26:30, S=16;   // 몸통 링 30 × 둘레 16. 휘기는 GPU에서 하므로 마디가 보이지 않는 선까지 줄였어요
   for (let i=0;i<=R;i++) {
     const t=i/R, x=.5-t*.78, [w,back,belly]=koiShape(t);
     for(let j=0;j<=S;j++){
@@ -1232,7 +1232,7 @@ function buildKoi(type, seed) {
   // Iris and pupil are built into the same draw as the skin, using reserved texture swatches.
   const eyeProfile=[[.016,0,.988],[.011,.006,.989],[.007,.009,.995],[.0008,.010,.997]];
   for(const side of [-1,1]){
-    const base=bp.length/3, segments=12;
+    const base=bp.length/3, segments=10;
     for(const [radius,depth,u] of eyeProfile)for(let j=0;j<=segments;j++){
       const angle=j/segments*Math.PI*2, x=radius*Math.cos(angle), y=radius*Math.sin(angle);
       bp.push(.429+x*.91+depth*.42,.030+y,side*(.077-x*.42+depth*.91));
@@ -1251,14 +1251,14 @@ function buildKoi(type, seed) {
     // Two small tapered barbels are visible only when the fish is close enough.
     for(const [length,separation] of [[.063,.032],[.041,.021]]){
       const root=bp.length/3;
-      for(let i=0;i<=5;i++)for(let j=0;j<5;j++){
-        const t=i/5, a=j/5*Math.PI*2, radius=.0032*(1-.86*t);
+      for(let i=0;i<=3;i++)for(let j=0;j<4;j++){
+        const t=i/3, a=j/4*Math.PI*2, radius=.0032*(1-.86*t);
         bp.push(.501-length*t,-.018-.021*t+radius*Math.sin(a),side*(separation+.019*t)+radius*Math.cos(a));
         buv.push(.983,.5);
       }
-      for(let i=0;i<5;i++)for(let j=0;j<5;j++){
-        const a=root+i*5+j,b=root+i*5+(j+1)%5;
-        bi.push(a,b,a+5,a+5,b,b+5);
+      for(let i=0;i<3;i++)for(let j=0;j<4;j++){
+        const a=root+i*4+j,b=root+i*4+(j+1)%4;
+        bi.push(a,b,a+4,a+4,b,b+4);
       }
     }
   }
@@ -1279,18 +1279,19 @@ function buildKoi(type, seed) {
     const rx = 0.5 - 0.2 * 0.78, rz = side * koiShape(.2)[0] * .82, ry = -.043;
     const r0 = addV(rx, ry, rz, 0.6, side < 0 ? 1 : 2, rz, 0.5, 0);
     const ids = [];
-    for (let k = 0; k <= 12; k++) {
-      const ang = lerp(.03,1.34,k/12), len=.169*(.41+.59*Math.pow(Math.sin(Math.PI*k/12),.71));
-      ids.push(addV(rx - Math.sin(ang) * len, ry - .020 - .015*Math.sin(Math.PI*k/12), rz + side * Math.cos(ang) * len, .27+.17*Math.sin(Math.PI*k/12), side < 0 ? 1 : 2, rz, k / 12, 1));
+    const PF = 9;
+    for (let k = 0; k <= PF; k++) {
+      const ang = lerp(.03,1.34,k/PF), len=.169*(.41+.59*Math.pow(Math.sin(Math.PI*k/PF),.71));
+      ids.push(addV(rx - Math.sin(ang) * len, ry - .020 - .015*Math.sin(Math.PI*k/PF), rz + side * Math.cos(ang) * len, .27+.17*Math.sin(Math.PI*k/PF), side < 0 ? 1 : 2, rz, k / PF, 1));
     }
-    for (let k = 0; k < 12; k++) fi.push(r0, ids[k], ids[k + 1]);
+    for (let k = 0; k < PF; k++) fi.push(r0, ids[k], ids[k + 1]);
   }
   for(const side of [-1,1]){
     const x=.11,z=side*.073,y=-.063,k=side<0?1:2;
     const root=addV(x,y,z,.45,k,z,.5,0);
     let previous=null;
-    for(let i=0;i<=7;i++){
-      const t=i/7,angle=lerp(.36,1.43,t),length=.084*Math.sin(Math.PI*(.12+.77*t));
+    for(let i=0;i<=5;i++){
+      const t=i/5,angle=lerp(.36,1.43,t),length=.084*Math.sin(Math.PI*(.12+.77*t));
       const tip=addV(x-Math.sin(angle)*length,y-.022,z+side*Math.cos(angle)*length,.23,k,z,t,1);
       if(previous!==null)fi.push(root,previous,tip);
       previous=tip;
@@ -1313,7 +1314,7 @@ function buildKoi(type, seed) {
     if(row&&j){const a=index-S-2,b=index-S-1;fi.push(a,b,index-1,index-1,b,index);}
   }
   // A low, thin membrane follows the spine with a pale exposed rim.
-  const dorsalSteps=20, dorsalSection=[[-1,0],[-1,.78],[-1,1],[1,1],[1,.78],[1,0]];
+  const dorsalSteps=14, dorsalSection=[[-1,0],[-1,.78],[-1,1],[1,1],[1,.78],[1,0]];
   for(let row=0;row<dorsalSection.length;row++)for(let i=0;i<=dorsalSteps;i++){
     const s=i/dorsalSteps,[side,elevation]=dorsalSection[row];
     const t=lerp(.265,.83,s), back=koiShape(t)[1];
@@ -1482,7 +1483,7 @@ function makeLotus(rose){
   const positions=[],colors=[],indices=[];
   const petals=rose?[0xefd1cd,0xf2a4bc,0xc83c70]:[0xf2dfc8,0xfff7ec,0xede4dc];
   const root=new THREE.Color(petals[0]),center=new THREE.Color(petals[1]),tip=new THREE.Color(petals[2]),sample=new THREE.Color();
-  const rows=Q.low?5:8,cols=Q.low?4:6;
+  const rows=Q.low?4:5,cols=Q.low?3:4;
   const rings=[[8,.90,.32,.22,.03],[7,.69,.30,.34,.29],[5,.46,.25,.43,.61]];
   for(const [count,length,width,lift,stagger] of rings)for(let petal=0;petal<count;petal++){
     const angle=petal/count*Math.PI*2+stagger;
@@ -1504,9 +1505,9 @@ function makeLotus(rose){
   geo.setAttribute('color',new THREE.Float32BufferAttribute(colors,3));
   geo.setIndex(indices);geo.computeVertexNormals();
   group.add(new THREE.Mesh(geo,new THREE.MeshStandardMaterial({vertexColors:true,roughness:.63,side:THREE.DoubleSide,envMapIntensity:.48})));
-  const pod=new THREE.Mesh(new THREE.SphereGeometry(1,16,8),new THREE.MeshStandardMaterial({color:0xf0be48,roughness:.69}));
+  const pod=new THREE.Mesh(new THREE.SphereGeometry(1,12,6),new THREE.MeshStandardMaterial({color:0xf0be48,roughness:.69}));
   pod.position.y=.20;pod.scale.set(.112,.076,.112);group.add(pod);
-  const stamens=new THREE.InstancedMesh(new THREE.SphereGeometry(1,6,4),new THREE.MeshStandardMaterial({color:0xf8bf43,roughness:.67}),Q.low?24:38);
+  const stamens=new THREE.InstancedMesh(new THREE.SphereGeometry(1,5,3),new THREE.MeshStandardMaterial({color:0xf8bf43,roughness:.67}),Q.low?22:32);
   const stamen=new THREE.Object3D();
   for(let i=0;i<stamens.count;i++){
     const a=i*2.39996,r=.081+.118*Math.sqrt(i/stamens.count);
@@ -1559,15 +1560,18 @@ function createKoi() {
       }`
   });
   const floor = new THREE.Mesh(new THREE.PlaneGeometry(60, 60), floorMat);
-  floor.rotation.x = -Math.PI / 2; floor.position.y = -3;   // not drawn: the water pass paints the bottom
+  floor.rotation.x = -Math.PI / 2; floor.position.y = -3; floor.renderOrder = 0; scene.add(floor);
 
   const NR = Q.low ? 8 : 16, rip = []; for (let i = 0; i < NR; i++) rip.push(new THREE.Vector4(0, 0, -99, 0));
   let ripI = 0;
   const canopy=pondReflectionTexture();
-  // The pond's surface at a point on the water: its colour and how much it covers what lies beneath.
-  const pondSurfaceCore = `uniform float uTime; uniform vec4 uRip[${NR}]; uniform sampler2D uCanopy;
-    vec4 pondSurface(vec2 p){
-      vec3 vW=vec3(p.x,0.,p.y);
+  const waterMat = new THREE.ShaderMaterial({
+    transparent: true, depthWrite: false,
+    uniforms: { uTime: { value: 0 }, uRip: { value: rip }, uCanopy:{value:canopy} },
+    vertexShader: `varying vec3 vW; void main(){ vec4 w=modelMatrix*vec4(position,1.0); vW=w.xyz; gl_Position=projectionMatrix*viewMatrix*w; }`,
+    fragmentShader: `uniform float uTime; uniform vec4 uRip[${NR}]; uniform sampler2D uCanopy; varying vec3 vW; ${pondLight}
+       void main(){
+         vec2 p=vW.xz;
          vec2 g=pondSpectrum(p,uTime);
         for(int i=0;i<${NR};i++){
           vec4 r = uRip[i]; float age = uTime - r.z;
@@ -1597,51 +1601,11 @@ function createKoi() {
         float glare=(.15*pow(sunFacing,125.)+.035*pow(sunFacing,34.))*sunWindow;
         col+=vec3(.75,.86,.88)*glare;
         float opacity=clamp(.24+fresnel*.59+trees.a*.15+sunWindow*.24+glare*.31,.25,.82);
-        return vec4(col,opacity);
-    }`;
-  const pondSurfaceGLSL = pondLight + pondSurfaceCore;
-  const waterMat = new THREE.ShaderMaterial({
-    depthWrite: false,   // opaque: bottom and surface in one pass, drawn first; everything under water adds the surface itself
-    uniforms: { uTime: { value: 0 }, uRip: { value: rip }, uCanopy:{value:canopy}, uTex: { value: floorTex }, uSh: { value: shadowCatch.texture }, uShR: { value: shadowCatch.rect } },
-    vertexShader: `varying vec3 vW; void main(){ vec4 w=modelMatrix*vec4(position,1.0); vW=w.xyz; gl_Position=projectionMatrix*viewMatrix*w; }`,
-    fragmentShader: `uniform sampler2D uTex; varying vec3 vW; ${SHADOW_GLSL} ${pondSurfaceGLSL}
-      vec3 pondFloor(vec3 vW){
-        vec2 p = vW.xz;
-        vec3 tex = texture2D(uTex, p/7.0).rgb;
-        float vig=1.0-.32*smoothstep(3.0,12.0,length(p));
-        float sh=shadowAt(vW);
-        vec2 lightPatch=(p+vec2(1.7,2.4))*vec2(.135,.11);
-        float sunPool=exp(-dot(lightPatch,lightPatch));
-        vec3 transmitted=tex*vec3(.62,.77,.70)*(.84+.21*sunPool);
-        return transmitted*vig*(1.-.63*sh)+vec3(.009,.017,.017);
-      }
-      void main(){
-        vec4 surface=pondSurface(vW.xz);
-        vec3 ray=normalize(vW-cameraPosition);
-        vec3 bottom=vW+ray*((-3.0-vW.y)/min(ray.y,-1e-3));   // where this line of sight meets the pond floor
-        gl_FragColor=vec4(mix(pondFloor(bottom),surface.rgb,surface.a),1.0);
+        gl_FragColor=vec4(col,opacity);
       }`
   });
   const water = new THREE.Mesh(new THREE.PlaneGeometry(60, 60), waterMat);
-  water.rotation.x = -Math.PI / 2; water.renderOrder = -1; scene.add(water);
-  // anything under the surface is drawn after it, so it lays the surface over itself in its own shader
-  function underWater(mat) {
-    const prev = mat.onBeforeCompile, prevKey = mat.customProgramCacheKey;
-    mat.customProgramCacheKey = () => prevKey.call(mat) + '-underwater';
-    mat.onBeforeCompile = (sh, r) => {
-      prev && prev(sh, r);
-      sh.uniforms.uTime = waterMat.uniforms.uTime; sh.uniforms.uRip = waterMat.uniforms.uRip; sh.uniforms.uCanopy = waterMat.uniforms.uCanopy;
-      sh.vertexShader = 'varying vec3 vUW;\n' + sh.vertexShader.replace('#include <project_vertex>', '#include <project_vertex>\n vUW = (modelMatrix * vec4(transformed, 1.0)).xyz;');
-      const light = sh.fragmentShader.includes('vec2 pondSpectrum(') ? '' : pondLight;   // the caustics may already bring it
-      sh.fragmentShader = 'varying vec3 vUW;\n' + sh.fragmentShader.replace('void main() {', light + pondSurfaceCore + '\nvoid main() {').replace(/}\s*$/, `
-        if (vUW.y < -0.005) {
-          vec3 crossing = cameraPosition + (vUW - cameraPosition) * (cameraPosition.y / (cameraPosition.y - vUW.y));
-          vec4 surface = pondSurface(crossing.xz);
-          gl_FragColor.rgb = mix(gl_FragColor.rgb, surface.rgb, surface.a);
-        }
-      }`);
-    };
-  }
+  water.rotation.x = -Math.PI / 2; water.renderOrder = 2; scene.add(water);
   function ripple(x, z, s, delay = 0) { rip[ripI].set(x, z, time + delay, s); ripI = (ripI + 1) % NR; }
 
   // Small leaves gather around the margins, framing two flowers.
@@ -1655,7 +1619,7 @@ function createKoi() {
     [0,.23,.115,.119],[1,-.19,-.075,.109],
     [2,.11,.14,.136],[2,-.28,.09,.115],[3,-.11,.10,.128],[3,.23,.15,.151],
   ];
-  const leafGeometry=new THREE.CircleGeometry(1,Q.low?36:56,0,Math.PI*2);
+  const leafGeometry=new THREE.CircleGeometry(1,Q.low?28:40,0,Math.PI*2);
   const leafPositions=leafGeometry.attributes.position;
   for(let k=0;k<leafPositions.count;k++){
     const x=leafPositions.getX(k),y=leafPositions.getY(k),r=Math.hypot(x,y);
@@ -1673,14 +1637,15 @@ function createKoi() {
     }
     const tx=leafMaps.get(variant);
     const m = new THREE.Mesh(geo, new THREE.MeshStandardMaterial({ map: tx, alphaTest: 0.5, roughness:.74,color:0xc8d4b9,envMapIntensity:.43,side:THREE.DoubleSide }));
-    m.rotation.x = -Math.PI / 2; m.renderOrder = 3; scene.add(m);
+    // 연잎은 바닥보다 먼저 그려서, 연잎에 가려지는 바닥·물 부분은 계산 자체를 건너뜀
+    m.rotation.x = -Math.PI / 2; m.renderOrder = -1; scene.add(m);
     const sh = new THREE.Mesh(new THREE.PlaneGeometry(1, 1), new THREE.MeshBasicMaterial({ map: padShadowTex, transparent: true, opacity: 0.4, depthWrite: false }));
     sh.rotation.x = -Math.PI / 2; sh.renderOrder=2.5; scene.add(sh);
     const psh = new THREE.Mesh(geo, maskMat(tx, 0.85)); psh.matrixAutoUpdate = false; shadowCatch.scene.add(psh);
     pads.push({m,sh,psh,origin:new THREE.Vector2(),ph:rand(0,6),rot:rand(0,6),level:i*.0015});
   }
   const flowers=[false,true].map((red,i)=>{
-    const model=makeLotus(red);
+    const model=makeLotus(red); model.renderOrder=-1;
     const shadow=new THREE.Mesh(new THREE.PlaneGeometry(1,1),new THREE.MeshBasicMaterial({map:padShadowTex,transparent:true,opacity:.42,depthWrite:false}));
     shadow.rotation.x=-Math.PI/2;shadow.renderOrder=2.6;
     scene.add(model,shadow);
@@ -1713,7 +1678,7 @@ function createKoi() {
       : new THREE.MeshPhysicalMaterial({ map: g.skin, roughness: .40, metalness: KOI_LOOK[type].metal * .42, clearcoat: .36, clearcoatRoughness: .22, envMapIntensity: .73, transparent: true });
     const finMat = new THREE.MeshStandardMaterial({ map: finTexture(), vertexColors: true, roughness: 0.45, envMapIntensity: 0.6, transparent: true, depthWrite: false, side: THREE.DoubleSide });
     tintFins(g, type);
-    addCaustics(bodyMat,true); addCaustics(finMat); underWater(bodyMat); underWater(finMat);
+    addCaustics(bodyMat,true); addCaustics(finMat);
     const koiU = { value: new THREE.Vector4() };
     g.fins.setAttribute('aKind', new THREE.Float32BufferAttribute(g.kind, 1));
     g.fins.setAttribute('aRootZ', new THREE.Float32BufferAttribute(g.rootZ, 1));
@@ -1729,7 +1694,6 @@ function createKoi() {
     body.frustumCulled = fins.frustumCulled = false;   // 휘는 모양은 GPU에서만 계산되므로 경계 구는 쉬는 자세 기준
     group.add(body, fins); scene.add(group);
     const sh = new THREE.Group(); const shm = new THREE.Mesh(new THREE.PlaneGeometry(1, 1), new THREE.MeshBasicMaterial({ map: shadowTex, transparent: true, opacity: 0.32, depthWrite: false }));
-    underWater(shm.material);
     shm.rotation.x = -Math.PI / 2; shm.renderOrder = 0.5; sh.add(shm); scene.add(sh);
     return {
       g, group, body, fins, bodyMat, finMat, sh, shm, psh, type, koiU,
@@ -1739,6 +1703,8 @@ function createKoi() {
     };
   });
   let hw = 1, hh = 1, FL = 3;
+  // 연잎·연꽃 무리를 하나의 원으로 묶은 장애물 (잉어가 무리 사이 틈으로 들어가 끼지 않도록)
+  const obstacles = [];
   // 쉬는 자세에서 노멀(텍스처 이음매·꼬리 연결부 맞춤 포함)을 한 번만 계산. 이후 휘기는 GPU가 처리
   for (const f of fishes) {
     deform(f, 0, 0);
@@ -1767,21 +1733,42 @@ function createKoi() {
       flower.model.scale.setScalar(size);
       flower.shadow.scale.set(size*2.15,size*1.86,1);
     });
+    obstacles.length=0;
+    plantGroups.forEach((_,c)=>{
+      const parts=[];
+      pads.forEach((p,i)=>{ if(padSites[i][0]===c) parts.push([p.origin.x,p.origin.y,p.m.scale.x*1.05+.07]); });
+      flowers.forEach((fl,i)=>{ if(i===c) parts.push([fl.origin.x,fl.origin.y,fl.model.scale.x+.06]); });
+      if(!parts.length) return;
+      let x=0,z=0; for(const q of parts){ x+=q[0]; z+=q[1]; } x/=parts.length; z/=parts.length;
+      const reach=()=>{ let far=parts[0],fd=-1; for(const q of parts){ const d=Math.hypot(q[0]-x,q[1]-z)+q[2]; if(d>fd){ fd=d; far=q; } } return [far,fd]; };
+      for(let it=0;it<60;it++){ const [far]=reach(), k=.5/(it+2); x+=(far[0]-x)*k; z+=(far[1]-z)*k; }
+      const r=reach()[1]; obstacles.push({x,z,r});
+      // 무리와 화면 가장자리 사이가 잉어 몸보다 좁으면 그 틈도 막아 둠 (벽과 무리 사이에 끼지 않도록)
+      if(hw-Math.abs(x)-r<FL*1.0) obstacles.push({x:Math.sign(x)*hw,z,r});
+      if(hh-Math.abs(z)-r<FL*1.0) obstacles.push({x,z:Math.sign(z)*hh,r});
+    });
+  }
+  // 장애물 무리 가장자리까지 거리 (음수면 무리 안)
+  function obstacleClear(x, z) { let m = 1e9; for (const o of obstacles) m = Math.min(m, Math.hypot(x - o.x, z - o.z) - o.r); return m; }
+  // 선분(현재 위치→목표)이 장애물에서 얼마나 떨어져 지나가는지
+  function pathClear(ax, az, bx, bz) {
+    let m = 1e9; const dx = bx - ax, dz = bz - az, L = dx * dx + dz * dz || 1e-6;
+    for (const o of obstacles) { const t = clamp(((o.x - ax) * dx + (o.z - az) * dz) / L, 0, 1); m = Math.min(m, Math.hypot(ax + dx * t - o.x, az + dz * t - o.z) - o.r); }
+    return m;
   }
   function pickTarget(f) {
     const bx = Math.max(0.3, hw - FL * 0.65), bz = Math.max(0.3, hh - FL * 0.65);
     let best = -1e9;
-    for (let k = 0; k < 10; k++) {
+    for (let k = 0; k < 24; k++) {
       const x = rand(-bx, bx), z = rand(-bz, bz);
-      if (padClear(x, z, FL * 0.6) < 0) continue;
+      const open = obstacleClear(x, z) - FL * 0.6, lane = pathClear(f.x, f.z, x, z) - FL * 0.3;
       let score = Math.cos(wrapA(Math.atan2(z - f.z, x - f.x) - f.heading)) * FL * 0.8;
+      if (open < 0) score -= 100 - open * 10; else if (lane < 0) score -= 50 - lane * 10;
       for (const o of fishes) if (o !== f && o.state !== 'hidden') score += Math.min(Math.hypot(x - o.x, z - o.z), Math.hypot(x - o.tx, z - o.tz)) * 0.7;
       if (score > best) { best = score; f.tx = x; f.tz = z; }
     }
-    f.retarget = rand(9, 16);
+    f.retarget = rand(9, 16); f.checkT = 2.5; f.checkD = Math.hypot(f.tx - f.x, f.tz - f.z);
   }
-  // lily pads are obstacles: distance from a point / a fish body to the nearest pad rim
-  function padClear(x, z, extra) { let m = 1e9; for (const pd of pads) m = Math.min(m, Math.hypot(x - pd.m.position.x, z - pd.m.position.z) - pd.m.scale.x * 1.05 - extra); return m; }
   function padDist(f, pd, look) {
     let best = { d: 1e9, nx: 0, nz: 0 };
     const cx = pd.m.position.x, cz = pd.m.position.z, r = pd.m.scale.x * 1.05;
@@ -1810,15 +1797,16 @@ function createKoi() {
   function respawn(f, avoidX = 0, avoidZ = 0) {
     const bx = Math.max(0.3, hw - FL * 0.5), bz = Math.max(0.3, hh - FL * 0.5);
     let best = null, bd = -1;
-    for (let k = 0; k < 12; k++) {
-      const x = rand(-bx, bx), z = rand(-bz, bz);
-      if (padClear(x, z, FL * 0.55) < 0 && k < 11) continue;
+    for (let k = 0; k < 30; k++) {
+      const x = rand(-bx, bx), z = rand(-bz, bz), open = obstacleClear(x, z) - FL * 0.8;
       let d = Math.hypot(x - avoidX, z - avoidZ);
       fishes.forEach(o => { if (o !== f && o.state !== 'hidden') d = Math.min(d, Math.hypot(x - o.x, z - o.z) * 1.3); });
+      if (open < 0) d = open * 100;   // 연잎·연꽃 근처는 다른 자리가 하나도 없을 때만
       if (d > bd) { bd = d; best = [x, z]; }
     }
-    f.x = best[0]; f.z = best[1]; f.heading = rand(-Math.PI, Math.PI); f.turn = 0; f.speed = 0;
+    f.x = best[0]; f.z = best[1]; f.heading = Math.atan2(-f.z, -f.x) + rand(-.8, .8); f.turn = 0; f.speed = 0;
     f.state = 'rise'; f.timer = 0; f.y = -2.2; f.op = 0; pickTarget(f);
+    f.heading = wrapA(Math.atan2(f.tz - f.z, f.tx - f.x) + rand(-.3, .3));   // 막힘 없는 쪽을 보고 떠오름
     if (f.everShown) {
       const other = fishes.find(o => o !== f);
       const pool = KOI_TYPES.filter(t => t !== f.type && (!other || t !== other.type)), ready = pool.filter(t => koiSkinCache[t]);
@@ -1903,6 +1891,7 @@ function createKoi() {
     normals.set(normals.subarray(bodyRoot*3,bodyRoot*3+3),(bodyRoot+last)*3);
     finNormals.set(finNormals.subarray(tailRoot*3,tailRoot*3+3),(tailRoot+last)*3);
   }
+  const solids = [...pads, ...flowers.map(fl => ({ m: { position: fl.model.position, scale: { get x() { return fl.model.scale.x * 0.95; } } } }))];
   function update(dt) {
     time += dt;
     waterMat.uniforms.uTime.value = time; floorMat.uniforms.uTime.value = time; causU.value = time;
@@ -1939,6 +1928,9 @@ function createKoi() {
         f.y=swimY+(.023*Math.sin(time*.72+f.stroke)-.031*(.5+.5*Math.sin(time*.21+f.stroke)))*FL; f.op=1;
         f.retarget -= dt;
         if (Math.hypot(f.tx - f.x, f.tz - f.z) < FL * 0.5 || f.retarget < 0) pickTarget(f);
+        // 목표에 2.5초 동안 거의 못 다가가면(무리에 막힘) 다른 곳으로
+        f.checkT -= dt;
+        if (f.checkT < 0) { const d = Math.hypot(f.tx - f.x, f.tz - f.z); if (d > f.checkD - FL * 0.3) pickTarget(f); else { f.checkT = 2.5; f.checkD = d; } }
         // occasional glide
         const drive=smooth(.5+.5*Math.sin(time*.91*f.cruiseBias+f.stroke));
         speedT*=f.cruiseBias*(.79+.48*drive);
@@ -1962,12 +1954,16 @@ function createKoi() {
           sx += c.nx * w; sz += c.nz * w;
         }
       }
-      // steer around lily pads (now and where we're about to be)
-      if (f.state !== 'dive') for (const pd of pads) for (const look of [0, 1.1]) {
-        const c = padDist(f, pd, look);
-        const w = (look ? 2.0 : 3.2) * smooth(clamp((FL * 0.5 - c.d) / (FL * 0.5), 0, 1));
+      // steer around lily-pad clusters early (whole cluster as one round obstacle, looking ahead along the path)
+      let near = 0;
+      if (f.state !== 'dive') for (const o of obstacles) for (const look of [0, 1.2, 2.4]) {
+        const c = padDist(f, { m: { position: { x: o.x, z: o.z }, scale: { x: o.r / 1.05 } } }, look);
+        const k = smooth(clamp((FL * 0.9 - c.d) / (FL * 0.9), 0, 1)), w = (look ? 2.2 / look : 3.6) * k;
+        if (w <= 0) continue;
+        near = Math.max(near, k);
         sx += c.nx * w; sz += c.nz * w;
       }
+      if (near > 0.3) maxTurn = Math.max(maxTurn, 0.9);   // 무리에 다가가면 조금 더 빨리 방향을 틂
       // soft walls keep the whole body on screen
       const mg = FL * 0.9;
       const wx = clamp((f.x - (hw - mg)) / mg, 0, 1) - clamp((-hw + mg - f.x) / mg, 0, 1), wz = clamp((f.z - (hh - mg)) / mg, 0, 1) - clamp((-hh + mg - f.z) / mg, 0, 1);
@@ -1976,12 +1972,12 @@ function createKoi() {
       if (f.state === 'dive') desired = f.heading + f.diveTurn;
       const diff = wrapA(desired - f.heading);
       const tTurn = clamp(diff * 0.7, -maxTurn, maxTurn);
-      f.turn += (tTurn - f.turn) * (1 - Math.exp(-dt * (f.state === 'dive' ? 8 : 0.9)));
+      f.turn += (tTurn - f.turn) * (1 - Math.exp(-dt * (f.state === 'dive' ? 8 : 0.9 + near * 2)));
       f.heading = wrapA(f.heading + f.turn * dt);
       f.speed += (speedT - f.speed) * (1 - Math.exp(-dt * (f.state === 'dive' ? 6 : 0.8)));
       f.x += Math.cos(f.heading) * f.speed * dt; f.z += Math.sin(f.heading) * f.speed * dt;
-      // never slip under a pad
-      if (f.state !== 'dive') for (const pd of pads) {
+      // never slip under a pad or a flower
+      if (f.state !== 'dive') for (const pd of solids) {
         const c = padDist(f, pd, 0), min = FL * 0.1;
         if (c.d < min) { const push = (min - c.d) * Math.min(1, dt * 5); f.x += c.nx * push; f.z += c.nz * push; }
       }
