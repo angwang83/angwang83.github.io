@@ -229,7 +229,7 @@ function eyeLayers(id,eye){
     return merged;
   });
 }
-function makeFish(record, maps, phase, amount, flutter){
+function makeFish(record, maps, phase, amount, flutter, curl={value:0}){
   const [id,name]=record;
   const parts=speciesParts(record);
   const {body,fins,eye,sideFins}=parts;
@@ -241,17 +241,20 @@ function makeFish(record, maps, phase, amount, flutter){
       const lateral=part==='side';
       material.customProgramCacheKey=()=>lateral?'aquarium-pectoral':'aquarium-swimming';
       material.onBeforeCompile=shader=>{
-        Object.assign(shader.uniforms,{fishPhase:phase,fishAmount:amount,fishFlutter:flutter});
-        shader.vertexShader='uniform float fishPhase,fishAmount,fishFlutter;\n'+shader.vertexShader
+        Object.assign(shader.uniforms,{fishPhase:phase,fishAmount:amount,fishFlutter:flutter,fishCurl:curl});
+        shader.vertexShader='uniform float fishPhase,fishAmount,fishFlutter,fishCurl;\n'+shader.vertexShader
           .replace('#include <beginnormal_vertex>',`#include <beginnormal_vertex>
             float along=clamp((.57-position.x)/1.53,0.,1.);
             float wave=fishPhase-5.6*along;
             float strength=along*along*(.40+.60*along);
             float slope=fishAmount*((.8*along+1.8*along*along)*sin(wave)-5.6*strength*cos(wave))/1.53;
+            // turning: head and tail swing to the inside of the turn, the middle bows out (a C-shape)
+            float curlX=position.x+.2;
+            slope-=2.*fishCurl*curlX;
             objectNormal=vec3(objectNormal.x+slope*objectNormal.z,objectNormal.y,objectNormal.z);
           `)
           .replace('#include <begin_vertex>',`#include <begin_vertex>
-            transformed.z+=fishAmount*strength*sin(wave);
+            transformed.z+=fishAmount*strength*sin(wave)+fishCurl*(curlX*curlX-.25);
             transformed.x-=slope*position.z*.52;
             ${lateral?`float flap=fishFlutter*smoothstep(.13,.48,abs(position.z));
               transformed.y+=flap;
@@ -855,6 +858,10 @@ function makeFreeSwim(school,helmetCenter){
   function steer(f,width,time,dt){
     const p=f.start;
     f.panic=Math.max(0,f.panic-dt*.92);
+    if(f.escape!==null){ f.escape+=dt; if(f.escape>1.5) f.escape=null; }
+    const escaping=f.escape!==null&&f.escape>=0;
+    const turning=escaping&&f.escape<.32;                         // the C-turn
+    const burst=escaping?smooth(clamp((f.escape-.12)/.14,0,1))*(1-smooth(clamp((f.escape-.55)/.95,0,1))):0;
 
     f.retarget-=dt;
     f.lowIn-=dt;
@@ -864,7 +871,8 @@ function makeFreeSwim(school,helmetCenter){
     const distance=wish.length();
     const pace=(.43+.48*f.cruise)*(.88+.09*Math.sin(time*1.02+f.beat)+.03*Math.sin(f.phase.value));
     wish.multiplyScalar(pace/Math.max(1.04,distance));
-    wish.addScaledVector(f.impulse,f.panic*1.88);
+    if(escaping) wish.multiplyScalar(.15).addScaledVector(f.escapeDir,1.2+1.6*burst);
+    else if(f.escape===null) wish.addScaledVector(f.impulse,f.panic*1.88);
 
     const margin=.50, cap=width*1.02;
     wish.x-=Math.sign(p.x)*Math.max(0,Math.abs(p.x)-cap+margin)*1.85;
@@ -903,21 +911,24 @@ function makeFreeSwim(school,helmetCenter){
     if(wish.lengthSq()>.0001){
       delta=wrapA(Math.atan2(-wish.z,wish.x)-oldYaw);
 
-      const limit=1.36+.59*f.cruise+.97*f.panic;
-      turnRate=clamp(delta*2.85,-limit,limit);
+      const limit=turning?10.5:1.36+.59*f.cruise+.97*f.panic;
+      turnRate=clamp(delta*(turning?11:2.85),-limit,limit);
       const pitchLimit=.29+.19*smooth(clamp((p.y-f.floor)/.57,0,1));
       const pitch=clamp(Math.atan2(wish.y,Math.hypot(wish.x,wish.z)),-pitchLimit,pitchLimit);
       f.pitch=lerp(f.pitch,pitch,1-Math.exp(-dt*2.66));
     }
 
-    f.yawSpeed=lerp(f.yawSpeed,turnRate,1-Math.exp(-dt*5.6));
+    f.yawSpeed=lerp(f.yawSpeed,turnRate,1-Math.exp(-dt*(turning?24:5.6)));
     yaw+=dt*f.yawSpeed;
     f.direction.set(Math.cos(yaw)*Math.cos(f.pitch),Math.sin(f.pitch),-Math.sin(yaw)*Math.cos(f.pitch));
     const wanted=Math.min(.49+.60*f.cruise+f.panic*1.18,wish.length())*
 
       (1-.48*smooth(clamp((Math.abs(delta)-.43)/1.87,0,1)));
-    f.speed=lerp(f.speed,wanted,1-Math.exp(-dt*(wanted<f.speed?4.6:2.9)));
-    const roll=clamp(f.yawSpeed*.138,-.23,.23)+Math.sin(time*(1.42+.28*f.cruise)+f.beat)*.031;
+    const goFast=Math.max(wanted,burst*(1.9+.5*f.cruise));
+    // during the C-turn the fish barely moves forward; then the burst launches it and the glide eases off
+    const target=turning&&f.escape<.12?Math.min(f.speed,.35):goFast;
+    f.speed=lerp(f.speed,target,1-Math.exp(-dt*(burst>.05&&target>f.speed?9:target<f.speed?(escaping?1.8:4.6):2.9)));
+    const roll=clamp(f.yawSpeed*.138,-.36,.36)+Math.sin(time*(1.42+.28*f.cruise)+f.beat)*.031;
     const trim=Math.cos(time*(1.13+.21*f.cruise)+f.beat)*.018;
     f.model.rotation.set(lerp(f.model.rotation.x,roll,1-Math.exp(-dt*3.52)),
       yaw,f.pitch+trim,'YXZ');
@@ -972,8 +983,10 @@ function makeFreeSwim(school,helmetCenter){
       if(dt>0) f.velocity.copy(f.accepted).multiplyScalar(1/dt);
       f.model.position.copy(f.start).add(f.accepted);
       const kick=.5+.5*Math.sin(time*(1.2+f.cruise)+f.beat);
-      f.phase.value=(f.phase.value+dt*(2.05+f.speed*4.34+f.panic*.82))%(2*Math.PI);
-      f.amount.value=lerp(f.amount.value,.105+.091*f.speed+.032*kick,1-Math.exp(-dt*6));
+      const beating=f.escape!==null&&f.escape>=.1&&f.escape<.75;
+      f.phase.value=(f.phase.value+dt*(2.05+f.speed*4.34+f.panic*.82+(beating?6:0)))%(2*Math.PI);
+      f.amount.value=lerp(f.amount.value,.105+.091*f.speed+.032*kick+(beating?.08:0),1-Math.exp(-dt*(beating?12:6)));
+      f.curl.value=lerp(f.curl.value,clamp(-f.yawSpeed*.075,-.46,.46),1-Math.exp(-dt*16));
       f.flutter.value=Math.sin(f.phase.value+f.beat)*(.017+.012*f.speed);
     }
   }
@@ -1152,12 +1165,12 @@ function createAquarium(reefMaps,sandMap,settings=defaultSettings()) {
   function createFish(record,index,slot){
     const [id,name,,,size,depth,cruise,offset]=record;
     const beat=offset+index*2.399963;
-    const phase={value:beat}, amount={value:.12}, flutter={value:0};
-    const model=makeFish(record,fishMaps[id],phase,amount,flutter);
+    const phase={value:beat}, amount={value:.12}, flutter={value:0}, curl={value:0};
+    const model=makeFish(record,fishMaps[id],phase,amount,flutter,curl);
     model.name=name;
     model.frustumCulled=false;
     const unitRadius=fishClearance(model)-.022;
-    return {model,phase,amount,flutter,depth,cruise,beat,size,unitRadius,slot,radius:0,floor:0,
+    return {model,phase,amount,flutter,curl,escape:null,escapeDir:new THREE.Vector3(),depth,cruise,beat,size,unitRadius,slot,radius:0,floor:0,
       lowIn:rand(2.8,19.4),lowCruise:false,yawSpeed:0,
       goal:new THREE.Vector3(),direction:new THREE.Vector3(1,0,0),velocity:new THREE.Vector3(),
       step:new THREE.Vector3(),accepted:new THREE.Vector3(),start:new THREE.Vector3(),
@@ -1290,6 +1303,8 @@ function createAquarium(reefMaps,sandMap,settings=defaultSettings()) {
       f.impulse.z=-.37;
       f.impulse.normalize();
       f.panic=1.1;
+      f.escapeDir.copy(f.impulse).setY(f.impulse.y*.5).normalize();
+      if(f.escape===null||f.escape>.45) f.escape=-(.03+.16*screenDistance/(Math.min(W,H)*.45));
     }
   }
   function update(dt){
