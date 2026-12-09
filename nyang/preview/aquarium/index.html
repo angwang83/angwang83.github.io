@@ -58,7 +58,7 @@ function fishParts(record) {
     return result;
   }
   const positions=[],uv=[],indices=[];
-  const segments=28, sides=16;   // the fish are small on screen: the outline still reads round at this density
+  const segments=20, sides=12;   // the fish are small on screen: the outline still reads round at this density
   for(let row=0;row<=segments;row++){
     const [px,t,b,z]=surface(row/segments);
     for(let j=0;j<sides;j++){
@@ -95,7 +95,7 @@ function fishParts(record) {
     }
     return geometry(p,uv,idx);
   }
-  const fins=sheet(20,10,(u,v)=>{
+  const fins=sheet(14,7,(u,v)=>{
     const taper=Math.max(0,(u-.66)/.34);
     return [xAt(left+u*width),yAt(top+v*height),
       .036*Math.sin(v*9+u*7)*Math.sin(Math.PI*u)+.056*taper*taper*Math.sin(v*5-1),u,1-v];
@@ -112,13 +112,13 @@ function fishParts(record) {
   const z=z0*Math.sqrt(1-v*v), r=eyeSize*1.35;
   return {body,fins,eye:{x:xAt(px),y:yAt(py),z,r,up:-v*.27}, sideFins:[-1,1].map(sign=>
     id==='lionfish'
-    ?sheet(14,11,(u,v)=>{
+    ?sheet(10,8,(u,v)=>{
       const px=lerp(77,281,u), py=lerp(151,290,v);
       const sweep=Math.max(0,(px-86)/195), drop=Math.max(0,(py-161)/129);
       return [xAt(left+px)+.28*sweep,yAt(top+py)+.14*drop,
         sign*(.135+.46*(.63*sweep+.37*drop)+.074*Math.sin(Math.PI*drop)*sweep),px/width,1-py/height];
     })
-    :sheet(8,5,(u,v)=>{
+    :sheet(6,3,(u,v)=>{
       const gill=px+width*.095, root=gill+width*.155*u;
       const spread=Math.sin(Math.PI*u)*height*.09, pY=py+height*(.21+.13*u)+(v-.5)*spread;
       const side=sign*(Math.max(.06,z0*.87)+(.16*Math.sin(u*.83))+.021*Math.sin(Math.PI*v)*u);
@@ -207,7 +207,7 @@ function speciesParts(record){
   return partsCache.get(id);
 }
 // Eyes are a few pixels across, so a light sphere is enough; both sides of one layer share a draw.
-const eyeSphere=new THREE.SphereGeometry(1,8,6);
+const eyeSphere=new THREE.SphereGeometry(1,6,4);
 function eyeLayers(id,eye){
   const {x,y,z,r,up}=eye, layers=[[1.16,1.12,.78,-.06],[.90,.88,.65,.39],[.69,.67,.53,.59]];
   return layers.map(([rx,ry,rz,depth])=>{
@@ -1073,11 +1073,11 @@ function makeRefraction(renderer){
 
 const maxPerSpecies=3;
 const shadowSlots=fishRecords.length*maxPerSpecies;
-// When frames run slow the tank gives up effects, fish and texture size before it gives up sharpness;
-// the lowest step is only a fallback for devices that cannot keep up at all.
+// When frames run slow the tank first gives up fish and texture size; the water light and full resolution
+// stay. Only the last step, for devices that cannot keep up at all, renders slightly below full size.
 const performancePresets=[
-  {resolution:65,fishLimit:10,textureDetail:0,effects:0},
-  {resolution:85,fishLimit:13,textureDetail:0,effects:0},
+  {resolution:85,fishLimit:10,textureDetail:0,effects:1},
+  {resolution:100,fishLimit:12,textureDetail:0,effects:1},
   {resolution:100,fishLimit:16,textureDetail:1,effects:1},
   {resolution:100,fishLimit:20,textureDetail:2,effects:2}
 ];
