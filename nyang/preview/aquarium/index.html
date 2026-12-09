@@ -1086,11 +1086,11 @@ function makeRefraction(renderer){
 
 const maxPerSpecies=3;
 const shadowSlots=fishRecords.length*maxPerSpecies;
-// When frames run slow the tank first gives up fish and texture size; the water light and full resolution
-// stay. Only the last step, for devices that cannot keep up at all, renders slightly below full size.
+// When frames run slow the tank gives up fish first, then texture size; the water light always stays on and
+// full resolution stays too, except on the last step for devices that cannot keep up at all.
 const performancePresets=[
-  {resolution:85,fishLimit:10,textureDetail:0,effects:1},
-  {resolution:100,fishLimit:12,textureDetail:0,effects:1},
+  {resolution:85,fishLimit:8,textureDetail:0,effects:1},
+  {resolution:100,fishLimit:11,textureDetail:0,effects:1},
   {resolution:100,fishLimit:16,textureDetail:1,effects:1},
   {resolution:100,fishLimit:20,textureDetail:2,effects:2}
 ];
