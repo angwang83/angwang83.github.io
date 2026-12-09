@@ -237,7 +237,7 @@ function makeFish(record, maps, phase, amount, flutter, curl={value:0}){
   const model=new THREE.Group();
   model.name=name;
   function add(geometry,material,part){
-    if(phase&&part!=='eye'){
+    if(phase){   // eyes too: they ride on the head as it sways and curls
       const lateral=part==='side';
       material.customProgramCacheKey=()=>lateral?'aquarium-pectoral':'aquarium-swimming';
       material.onBeforeCompile=shader=>{
