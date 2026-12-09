@@ -636,11 +636,10 @@ function makeDivingHelmet(time,light){
   const brass=new THREE.MeshStandardMaterial({color:0xb38a51,metalness:.41,roughness:.46});
   const bronze=new THREE.MeshStandardMaterial({color:0x685840,metalness:.27,roughness:.76});
   const housing=new THREE.MeshStandardMaterial({vertexColors:true,metalness:.30,roughness:.65});
-  const glass=new THREE.MeshPhysicalMaterial({color:0x101f22,roughness:.27,clearcoat:.85,clearcoatRoughness:.19});
+  const glass=new THREE.MeshBasicMaterial({color:0x0a1416});   // the dark opening behind each ring: no lighting needed
   projectHelmetLight(brass,time,light,.89);
   projectHelmetLight(bronze,time,light,.62);
   projectHelmetLight(housing,time,light,.82);
-  projectHelmetLight(glass,time,light,.23);
   const fit=new THREE.SphereGeometry(1,18,10,0,Math.PI*2,0,Math.PI*.78);
   const color=[];
   const points=fit.attributes.position;
@@ -657,9 +656,10 @@ function makeDivingHelmet(time,light){
     mesh.position.set(x,y,z);parent.add(mesh);return mesh;
   }
   part(helmet,fit,housing,0,.35,0).scale.set(.344,.319,.325);
-  // open-ended where the ends are hidden in the sand or under the housing
-  part(helmet,new THREE.CylinderGeometry(.270,.405,.115,20,1,true),bronze,0,.060,0).scale.z=.84;
-  part(helmet,new THREE.CylinderGeometry(.286,.304,.043,20,1,true),brass,0,.134,0).scale.z=.87;
+  // the base's bottom is in the sand, so only that end is left open; the collar stays closed (seen from above)
+  part(helmet,new THREE.CylinderGeometry(.270,.405,.115,20,1,true,0,Math.PI*2),bronze,0,.060,0).scale.z=.84;
+  part(helmet,new THREE.CircleGeometry(.270,20).rotateX(-Math.PI/2),bronze,0,.1175,0).scale.z=.84;
+  part(helmet,new THREE.CylinderGeometry(.286,.304,.043,20),brass,0,.134,0).scale.z=.87;
   part(helmet,new THREE.CylinderGeometry(.057,.075,.073,10,1,true),bronze,0,.659,-.027);
   part(helmet,new THREE.CylinderGeometry(.044,.049,.023,10),brass,0,.703,-.027);
 
@@ -673,14 +673,14 @@ function makeDivingHelmet(time,light){
   }
   const portSets={
     front:{ring:new THREE.TorusGeometry(.159,.037,5,18),trim:new THREE.TorusGeometry(.152,.019,4,18),glass:new THREE.SphereGeometry(1,12,3,0,Math.PI*2,0,Math.PI/2).rotateX(Math.PI/2),bolts:boltRing(4,3)},
-    side:{ring:new THREE.TorusGeometry(.159,.037,4,14),trim:new THREE.TorusGeometry(.152,.019,3,14),glass:new THREE.SphereGeometry(1,10,3,0,Math.PI*2,0,Math.PI/2).rotateX(Math.PI/2),bolts:boltRing(3,2)}
+    side:{ring:new THREE.TorusGeometry(.159,.037,5,18),trim:new THREE.TorusGeometry(.152,.019,4,18),glass:new THREE.SphereGeometry(1,10,3,0,Math.PI*2,0,Math.PI/2).rotateX(Math.PI/2),bolts:boltRing(3,2)}
   };
   function port(x,y,z,yaw,scale,set){
     const frame=new THREE.Group();
     frame.position.set(x,y,z);frame.rotation.y=yaw;frame.scale.setScalar(scale);helmet.add(frame);
     part(frame,set.ring,bronze,0,0,-.017);
     part(frame,set.trim,brass,0,0,.010);
-    part(frame,set.glass,glass,0,0,-.016).scale.set(.147,.147,.034);
+    part(frame,set.glass,glass,0,0,-.004).scale.set(.147,.147,.034);   // a little forward, so the curved housing never shows through it
     part(frame,set.bolts,brass,0,0,.015);   // all six bolts in one draw
   }
   port(.018,.373,.350,0,1,portSets.front);
