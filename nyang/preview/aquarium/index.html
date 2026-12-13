@@ -577,7 +577,7 @@ function screenLayout(width,height){
   const narrow=smooth(clamp((1.29-aspect)/.83,0,1));
   return {name:family==='phone'||family==='tablet'?family+(portrait?'-portrait':'-landscape'):family,
     aspect,narrow,compact:family==='phone',budget:tv?2073600:family==='phone'?1320000:2350000,
-    ratioCap:tv?1:1.55};
+    ratioCap:tv?4:1.55};   // TV: the budget (1920×1080) is the only cap
 }
 
 function positionReefParts(parts,cam,layout){
@@ -1102,6 +1102,12 @@ const performancePresets=[
   {resolution:100,fishLimit:16,textureDetail:1,effects:1},
   {resolution:100,fishLimit:20,textureDetail:2,effects:2}
 ];
+// TV: always the screen's full resolution (1080p) with the water light on; a slow TV shows fewer fish instead
+const tvPresets=[
+  {resolution:100,fishLimit:6,textureDetail:1,effects:1},
+  {resolution:100,fishLimit:9,textureDetail:1,effects:1},
+  {resolution:100,fishLimit:14,textureDetail:1,effects:1}
+];
 function initialPerformance(layout){
   const memory=navigator.deviceMemory;
   const tinyDevice=(memory>0&&memory<=3)||(navigator.hardwareConcurrency>0&&navigator.hardwareConcurrency<=4);
@@ -1373,13 +1379,16 @@ async function openAquarium(){
     Object.assign(fishMaps,Object.fromEntries(maps));
     tellParent('aquarium-progress');
     const renderer=new THREE.WebGLRenderer({antialias:true});
+    renderer.debug.checkShaderErrors=false;   // 첫 사용 때 셰이더 로그를 읽느라 컴파일 완료를 기다리지 않도록
     renderer.toneMapping=THREE.ACESFilmicToneMapping;
     renderer.toneMappingExposure=1.02;
     const settings=defaultSettings();
     let layout=screenLayout(Math.max(1,innerWidth),Math.max(1,innerHeight));
     let autoTier=initialPerformance(layout);
     const maximumAutoTier=layout.name==='tv'||autoTier===1?2:3;   // TV: no distortion pass
-    let effective={...performancePresets[autoTier]};
+    const presets=layout.name==='tv'?tvPresets:performancePresets;
+    const slowMs=layout.name==='tv'?36:29;   // TV aims at 30 fps or more, phones at about 35
+    let effective={...presets[autoTier]};
     const applyTextures=makeTextureQuality([sandMap,...reefMaps,...maps.flatMap(([,images])=>Object.values(images))]);
     const toy=createAquarium(Object.fromEntries(reefEntries.map(([id],i)=>[id,reefMaps[i]])),sandMap,settings);
     const refraction=makeRefraction(renderer);
@@ -1400,7 +1409,7 @@ async function openAquarium(){
       bufferWidth=W;bufferHeight=H;bufferEffects=effective.effects;
     }
     function apply(){
-      effective=performancePresets[autoTier];
+      effective=presets[autoTier];
       applyTextures(effective.textureDetail);
       toy.setPerformance(effective);
       resizeBuffer();
@@ -1411,7 +1420,7 @@ async function openAquarium(){
       if(elapsed<1800)return;
       const average=elapsed/frames;
       elapsed=0;frames=0;
-      slowWindows=average>29?slowWindows+1:0;
+      slowWindows=average>slowMs?slowWindows+1:0;
       fastWindows=average<17.8?fastWindows+1:0;
       if(slowWindows>=2&&autoTier>0){autoTier--;resetMeasurements();apply();}
       else if(fastWindows>=6&&autoTier<maximumAutoTier){autoTier++;resetMeasurements();apply();}
@@ -1432,6 +1441,8 @@ async function openAquarium(){
     addEventListener('resize',resize);
     document.addEventListener('visibilitychange',()=>{last=performance.now();resetMeasurements();});
     window.aquariumControls={touch:(x,y)=>toy.touch(x,y),autoTarget:toy.autoTarget};
+    let statFrames=0,statTime=0,statFps=0,statMs=0;
+    window.aquariumStats=()=>({w:renderer.domElement.width,h:renderer.domElement.height,fps:statFps,ms:statMs,tier:autoTier,fish:effective.fishLimit});
     stage.addEventListener('pointerdown',event=>{toy.touch(event.clientX,event.clientY);tellParent('aquarium-tap');});
     // Warm up out of sight, so the tank appears complete: every fish this device may show, every texture and
     // shader (the distortion pass too, where it can be used), and a quality step that already fits the device.
@@ -1458,10 +1469,10 @@ async function openAquarium(){
         toy.update(Math.min(.085,Math.max(0,frameTime/1000)));
         render();
         windowTime+=Math.min(frameTime,250); windowFrames++;
-        if(windowTime<600)return;
+        if(windowFrames<3||windowTime<450)return;
         const average=windowTime/windowFrames; windowTime=0; windowFrames=0; windows++;
         tellParent('aquarium-progress');
-        if(average>29&&autoTier>0&&windows<4){autoTier--;apply();return;}   // at most about 2.4 s of checking
+        if(average>slowMs&&autoTier>0&&windows<3){autoTier--;apply();return;}   // at most about 1.4 s of checking
         renderer.setAnimationLoop(null);settled();
       });
     });
@@ -1474,6 +1485,7 @@ async function openAquarium(){
       const frameTime=now-last;
       last=now;
       observeFrame(frameTime);
+      statFrames++;statTime+=frameTime;if(statTime>1000){statFps=statFrames*1000/statTime;statMs=statTime/statFrames;statFrames=0;statTime=0;}
       toy.update(Math.min(.085,Math.max(0,frameTime/1000)));
       render();
     });
