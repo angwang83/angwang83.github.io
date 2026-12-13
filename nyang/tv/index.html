@@ -9,7 +9,9 @@
 <meta name="theme-color" content="#ff8a6b">
 <title>냥냥 놀이터</title>
 <link rel="preconnect" href="https://fonts.googleapis.com">
-<link href="https://fonts.googleapis.com/css2?family=Jua&display=swap" rel="stylesheet">
+<link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+<!-- the rounded font loads on the side: the app starts without waiting for the network -->
+<link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Jua&display=swap" media="print" onload="this.media='all'">
 <style>
 /*
 VOICE: 장난스럽고 따뜻한 반려동물 앱
@@ -36,6 +38,9 @@ body{font:16px/1.4 "Jua",system-ui,sans-serif;color:var(--ink);user-select:none;
   opacity:0;visibility:hidden;transition:opacity .35s ease,visibility 0s .35s}
 #loader.show{opacity:1;visibility:visible;transition:opacity .2s ease}
 #loader p{margin:0}
+#stats{position:fixed;left:12px;top:12px;z-index:50;display:none;pointer-events:none;background:rgba(0,0,0,.72);color:#e8fff0;
+  font:13px/1.45 ui-monospace,Menlo,Consolas,monospace;padding:8px 11px;border-radius:8px;white-space:pre;max-width:60vw}
+#stats.show{display:block}
 .lpaws{display:flex;gap:14px}
 .lpaws i{width:30px;height:30px;opacity:.25;animation:lpaw 1.2s ease-in-out infinite;
   background:radial-gradient(circle at 50% 66%,#fff 0 30%,transparent 31%),radial-gradient(circle at 18% 30%,#fff 0 12%,transparent 13%),radial-gradient(circle at 40% 14%,#fff 0 12%,transparent 13%),radial-gradient(circle at 62% 14%,#fff 0 12%,transparent 13%),radial-gradient(circle at 84% 30%,#fff 0 12%,transparent 13%)}
@@ -263,7 +268,7 @@ h1{margin:0;white-space:nowrap;font-weight:400;font-size:clamp(32px,7vw,48px);li
     <section>
       <h3>기타</h3>
       <p class="note tvpolicy">개인정보처리방침<br><b>angwang83.github.io/nyang/privacy.html</b><br>TV 버전은 광고가 없고 개인정보를 수집하지 않아요.</p>
-      <p class="note">냥냥 놀이터 TV v1.2</p>
+      <p class="note">냥냥 놀이터 TV v1.2.5</p>
     </section>
   </div>
 </div>
@@ -288,6 +293,7 @@ h1{margin:0;white-space:nowrap;font-weight:400;font-size:clamp(32px,7vw,48px);li
 <div id="hud"><button id="back" aria-label="길게 눌러 홈으로">←</button></div>
 <div id="hint">뒤로 버튼: 홈으로 · 확인 버튼: 함께 놀아 주기</div>
 <div id="msg">불러오는 중…</div>
+<div id="stats" aria-hidden="true"></div>
 
 <script>
 window.__t0 = Date.now();
@@ -307,10 +313,22 @@ const lerp = (a, b, t) => a + (b - a) * t;
 const smooth = t => t * t * (3 - 2 * t);
 const wrapA = a => { while (a > Math.PI) a -= 2 * Math.PI; while (a < -Math.PI) a += 2 * Math.PI; return a; };
 function hash2(x, y, s) { const h = Math.sin(x * 127.1 + y * 311.7 + s * 74.7) * 43758.5453; return h - Math.floor(h); }
+// noise lattice values are reused by every neighbouring pixel and octave: keep each one once per seed
+// (same numbers as calling hash2 directly — the textures come out identical, just several times faster)
+const LAT = 192, LOFF = 32, latCache = new Map();
+function lat(xi, yi, s) {
+  const gx = xi + LOFF, gy = yi + LOFF;
+  if (gx < 0 || gx >= LAT || gy < 0 || gy >= LAT) return hash2(xi, yi, s);
+  let g = latCache.get(s);
+  if (!g) { if (latCache.size > 48) latCache.clear(); g = new Float64Array(LAT * LAT).fill(-1); latCache.set(s, g); }
+  const k = gy * LAT + gx; let v = g[k];
+  if (v < 0) v = g[k] = hash2(xi, yi, s);
+  return v;
+}
 function vnoise(x, y, s = 0) {
   const xi = Math.floor(x), yi = Math.floor(y), xf = x - xi, yf = y - yi;
   const u = xf * xf * (3 - 2 * xf), v = yf * yf * (3 - 2 * yf);
-  const a = hash2(xi, yi, s), b = hash2(xi + 1, yi, s), c = hash2(xi, yi + 1, s), d = hash2(xi + 1, yi + 1, s);
+  const a = lat(xi, yi, s), b = lat(xi + 1, yi, s), c = lat(xi, yi + 1, s), d = lat(xi + 1, yi + 1, s);
   return a + (b - a) * u + (c - a) * v + (a - b - c + d) * u * v;
 }
 const fbm = (x, y, s) => vnoise(x, y, s) * 0.5 + vnoise(x * 2, y * 2, s + 1) * 0.3 + vnoise(x * 4, y * 4, s + 2) * 0.2;
@@ -698,14 +716,17 @@ const Q = (() => {
   if (mem && mem <= 2) tier = 0; else if (mem && mem <= 4) tier = Math.min(tier, 1);
   if (cores <= 4) tier = Math.min(tier, 1);
   if (/-low\b/.test(location.hash)) tier = 0;   // test hook: #koi-low forces the light mode
-  // TV: always the light effects (TV chips drive a big screen with phone-class GPUs), and a render resolution
-  // well under the panel's: from the sofa 1200×675 upscaled looks the same as 1920×1080 at a third of the work
-  return { tier, low: true, gpu, maxDpr: [1.0, 1.25, 1.25][tier] };
+  // TV: always the light effects (TV chips drive a big screen with phone-class GPUs), drawn at the screen's own
+  // resolution (the app surface is 1920×1080 on Google TV, also on 4K sets): sharp, and held at 30 fps or more
+  return { tier, low: true, gpu };
 })();
 const renderer = new THREE.WebGLRenderer({ canvas, antialias: !Q.low, powerPreference: 'high-performance' });
-// adaptive resolution: drops when frames run slow, creeps back up when there is headroom
-const PR = { max: Math.min(window.devicePixelRatio || 1, Q.maxDpr) };
-PR.cur = PR.max; PR.min = 0.67;
+renderer.debug.checkShaderErrors = false;   // skip the shader-log reads on first use: each one waits for the TV's driver to finish compiling
+// render resolution: the screen's own pixels (at most a 1080p-sized buffer, in case a set reports a 4K surface).
+// A toy that can't keep 60 fps is locked to an even 30 fps first; only if even that can't be held does the
+// resolution step down a little, never below 85 % (see loop).
+const PR = { max: Math.min(window.devicePixelRatio || 1, Math.sqrt(2073600 * 1.05 / Math.max(1, innerWidth * innerHeight))) };
+PR.cur = PR.max; PR.min = PR.max * 0.85;
 // test hook: #…pr=0.75 pins the render resolution (no adaptive changes) for like-for-like timing
 { const m = /pr=([0-9.]+)/.exec(location.hash); if (m) { PR.cur = PR.max = PR.min = +m[1]; } }
 renderer.setPixelRatio(PR.cur);
@@ -717,6 +738,31 @@ function runJobs(budget) {
   const t0 = performance.now();
   while (bgJobs.length && performance.now() - t0 < budget) { const j = bgJobs[0], r = j.gen.next(); if (r.done) { bgJobs.shift(); j.done && j.done(r.value); } }
 }
+const runGen = it => { let r; do r = it.next(); while (!r.done); return r.value; };
+// Textures that take a while to make (noise clouds, lily pads, the pond floor ...): made once per app run.
+// Baked.ahead queues one for the background (a few rows per frame while the title / home screen is up);
+// Baked.get returns it, finishing a half-made one right away, or making it now if it was never queued.
+const Baked = {
+  cache: new Map(), jobs: new Map(),
+  has(key) { return this.cache.has(key); },
+  get(key, gen) {
+    if (this.cache.has(key)) return this.cache.get(key);
+    const job = this.jobs.get(key);
+    if (job) { const i = bgJobs.indexOf(job); if (i >= 0) bgJobs.splice(i, 1); this.jobs.delete(key); job.done(runGen(job.gen)); return this.cache.get(key); }
+    const v = runGen(gen()); this.cache.set(key, v); return v;
+  },
+  ahead(key, gen, tag, onDone) {
+    if (this.cache.has(key) || this.jobs.has(key)) return;
+    const job = { gen: gen(), tag, done: v => { this.jobs.delete(key); if (!this.cache.has(key)) this.cache.set(key, v); onDone && onDone(this.cache.get(key)); } };
+    this.jobs.set(key, job); bgJobs.push(job);
+  },
+  // the toy the remote is pointing at goes first
+  first(tag) {
+    const mine = bgJobs.filter(j => j.tag === tag);
+    if (!mine.length || bgJobs[0].tag === tag) return;
+    const rest = bgJobs.filter(j => j.tag !== tag); bgJobs.length = 0; bgJobs.push(...mine, ...rest);
+  },
+};
 let W = innerWidth, H = innerHeight;
 renderer.setSize(W, H, false);
 
@@ -804,20 +850,25 @@ function receiveSoftShadow(mat, catcher, strength, key) {
 // =====================================================================
 // 1. LASER
 // =====================================================================
-function createLaser() {
-  const scene = new THREE.Scene();
-  const cam = new THREE.OrthographicCamera(0, W, H, 0, -100, 100);
-  const wallTex = canvasTex(512, 512, (g, w, h) => {
-    g.fillStyle = '#cfc5b5'; g.fillRect(0, 0, w, h);
-    const id = g.getImageData(0, 0, w, h), d = id.data;
-    for (let y = 0; y < h; y++) for (let x = 0; x < w; x++) {
+function* laserWallGen() {
+  const w = 512, h = 512, c = document.createElement('canvas'); c.width = w; c.height = h; const g = c.getContext('2d');
+  g.fillStyle = '#cfc5b5'; g.fillRect(0, 0, w, h);
+  const id = g.getImageData(0, 0, w, h), d = id.data;
+  for (let y = 0; y < h; y++) {
+    if ((y & 7) === 7) yield;
+    for (let x = 0; x < w; x++) {
       const i = (y * w + x) * 4;
       const n = (fbmP(x / w * 23, y / h * 23, 3, 23) - 0.5) * 26 + (fbmP(x / w * 6, y / h * 6, 8, 6) - 0.5) * 14 + (Math.random() - 0.5) * 20;
       d[i] += n; d[i + 1] += n; d[i + 2] += n * 0.9;
     }
-    g.putImageData(id, 0, 0);
-  }, false);
-  wallTex.wrapS = wallTex.wrapT = THREE.RepeatWrapping;
+  }
+  g.putImageData(id, 0, 0);
+  const t = new THREE.CanvasTexture(c); t.wrapS = t.wrapT = THREE.RepeatWrapping; return t;
+}
+function createLaser() {
+  const scene = new THREE.Scene();
+  const cam = new THREE.OrthographicCamera(0, W, H, 0, -100, 100);
+  const wallTex = Baked.get('laser-wall', laserWallGen);
   const wallMat = new THREE.ShaderMaterial({
     uniforms: { uTex: { value: wallTex }, uRes: { value: new THREE.Vector2(W, H) }, uLaser: { value: new THREE.Vector2() }, uTime: { value: 0 }, uOn: { value: 1 } },
     vertexShader: `varying vec2 vUv; void main(){ vUv=uv; gl_Position=projectionMatrix*modelViewMatrix*vec4(position,1.0);} `,
@@ -1095,9 +1146,8 @@ const KOI_TYPES = Object.keys(KOI_LOOK);
 const KOI_U = 0.98;
 const mixc = (a, b, t) => [lerp(a[0], b[0], t), lerp(a[1], b[1], t), lerp(a[2], b[2], t)];
 const koiSkinCache = {};
-const koiSkinPending = {};
-function koiSkin(type) { return koiSkinCache[type] || (koiSkinCache[type] = koiTexture(type, rand(0, 50))); }
-function koiSkinAsync(type) { if (koiSkinCache[type] || koiSkinPending[type]) return; koiSkinPending[type] = true; bgJob(koiTextureGen(type, rand(0, 50)), t => { if (!koiSkinCache[type]) koiSkinCache[type] = t; }); }
+function koiSkin(type) { return koiSkinCache[type] || (koiSkinCache[type] = Baked.get('koi-' + type, () => koiTextureGen(type, rand(0, 50)))); }
+function koiSkinAsync(type) { if (!koiSkinCache[type]) Baked.ahead('koi-' + type, () => koiTextureGen(type, rand(0, 50)), 'koi', t => { koiSkinCache[type] = t; }); }
 function koiTexture(type, seed) { const it = koiTextureGen(type, seed); let r; do { r = it.next(); } while (!r.done); return r.value; }
 const koiSaddles={
   kohaku:[[.126,.11,.111,.72],[.24,-.44,.039,.29],[.377,.25,.103,.74],[.467,-.46,.042,.28],[.636,-.21,.109,.69],[.717,.55,.047,.36],[.85,.16,.057,.46]],
@@ -1359,7 +1409,7 @@ function vnoiseP(x, y, s, P) {
   const xi = Math.floor(x), yi = Math.floor(y), xf = x - xi, yf = y - yi;
   const u = xf * xf * (3 - 2 * xf), v = yf * yf * (3 - 2 * yf);
   const m = q => ((q % P) + P) % P;
-  const a = hash2(m(xi), m(yi), s), b = hash2(m(xi + 1), m(yi), s), c = hash2(m(xi), m(yi + 1), s), d = hash2(m(xi + 1), m(yi + 1), s);
+  const a = lat(m(xi), m(yi), s), b = lat(m(xi + 1), m(yi), s), c = lat(m(xi), m(yi + 1), s), d = lat(m(xi + 1), m(yi + 1), s);
   return a + (b - a) * u + (c - a) * v + (a - b - c + d) * u * v;
 }
 const fbmP = (x, y, s, P) => vnoiseP(x, y, s, P) * 0.5 + vnoiseP(x * 2, y * 2, s + 1, P * 2) * 0.3 + vnoiseP(x * 4, y * 4, s + 2, P * 4) * 0.2;
@@ -1369,12 +1419,15 @@ function noiseCanvas(N, P, s, color) {
   for (let y = 0; y < N; y++) for (let x = 0; x < N; x++) { const i = (y * N + x) * 4; const col = color(fbmP(x / N * P, y / N * P, s, P)); d[i] = col[0]; d[i + 1] = col[1]; d[i + 2] = col[2]; d[i + 3] = col[3]; }
   g.putImageData(id, 0, 0); return c;
 }
-function pondFloorTexture() {
+function pondFloorTexture() { return Baked.get('pond-floor', pondFloorGen); }
+function* pondFloorGen() {
   const S = Q.low ? 1024 : 1536;
-  const tex = canvasTex(S, S, (g, w, h) => {
+  const c = document.createElement('canvas'); c.width = c.height = S; const g = c.getContext('2d'), w = S, h = S;
+  {
     g.imageSmoothingEnabled = true;
     // silt & sand base
     g.drawImage(noiseCanvas(256, 6, 11, n => [lerp(27,68,n),lerp(32,78,n),lerp(35,74,n),255]), 0, 0, w, h);
+    yield;
     // fine grain
     const grain = document.createElement('canvas'); grain.width = grain.height = 256; const gg = grain.getContext('2d'), gid = gg.createImageData(256, 256);
     for (let i = 0; i < gid.data.length; i += 4) { const v = Math.random() * 255; gid.data[i] = gid.data[i + 1] = gid.data[i + 2] = v; gid.data[i + 3] = 40; }
@@ -1418,9 +1471,10 @@ function pondFloorTexture() {
       }
     };
     const pick = () => tones[Math.floor(Math.random() * tones.length)].map(v => v * rand(0.75, 1.1) | 0);
-    for (let i = 0; i < (Q.low?480:750); i++) stone(Math.random() * w, Math.random() * h, rand(4,14), rand(0.55, 0.95), Math.random() * 3, pick(), false);
-    for (let i = 0; i < 220; i++) stone(Math.random() * w, Math.random() * h, rand(12,34), rand(0.55, 0.9), Math.random() * 3, pick(), false);
-    for (let i = 0; i < 27; i++) stone(Math.random() * w, Math.random() * h, rand(27,80), rand(0.6, 0.85), Math.random() * 3, pick(), true);
+    for (let i = 0; i < (Q.low?480:750); i++) { if (i % 60 === 59) yield; stone(Math.random() * w, Math.random() * h, rand(4,14), rand(0.55, 0.95), Math.random() * 3, pick(), false); }
+    for (let i = 0; i < 220; i++) { if (i % 40 === 39) yield; stone(Math.random() * w, Math.random() * h, rand(12,34), rand(0.55, 0.9), Math.random() * 3, pick(), false); }
+    for (let i = 0; i < 27; i++) { if (i % 6 === 5) yield; stone(Math.random() * w, Math.random() * h, rand(27,80), rand(0.6, 0.85), Math.random() * 3, pick(), true); }
+    yield;
     // sunken leaves
     for (let i = 0; i < 9; i++) {
       const x = Math.random() * w, y = Math.random() * h, L = rand(30, 55), rot = Math.random() * 6.28;
@@ -1432,21 +1486,25 @@ function pondFloorTexture() {
     }
     // algae film and dark silt in the gaps
     g.drawImage(noiseCanvas(256, 5, 23, n => { const k = clamp((n - 0.5) / 0.2, 0, 1); return [52,75,38,k*132]; }), 0, 0, w, h);
+    yield;
     g.drawImage(noiseCanvas(256, 8, 31, n => { const k = clamp((0.42 - n) / 0.15, 0, 1); return [12, 18, 10, k * 120]; }), 0, 0, w, h);
-  }, false);
+  }
+  const tex = new THREE.CanvasTexture(c);
   tex.wrapS = tex.wrapT = THREE.RepeatWrapping;
   tex.anisotropy = renderer.capabilities.getMaxAnisotropy();
   return tex;
 }
 
-function lilyPadTexture(seed) {
+function lilyPadTexture(seed) { return Baked.get('lily-' + seed, () => lilyPadGen(seed)); }
+function* lilyPadGen(seed) {
   const size=Q.low?256:512;
-  return canvasTex(size,size,(g,w,h)=>{
+  const cv=document.createElement('canvas'); cv.width=cv.height=size; const g=cv.getContext('2d'), w=size, h=size;
+  {
     const radius=w*.467, notch=.23+.023*(seed%3), direction=.24*(seed%4);
     const palette=[[85,119,80],[67,101,82],[103,131,81],[61,102,89],[83,116,75],[112,135,90]];
     const base=palette[seed%palette.length];
     const image=g.createImageData(w,h),data=image.data;
-    for(let y=0;y<h;y++)for(let x=0;x<w;x++){
+    for(let y=0;y<h;y++){ if((y&15)===15) yield; for(let x=0;x<w;x++){
       const dx=(x+.5-w*.5)/radius,dy=(y+.5-h*.5)/radius;
       const theta=Math.atan2(dy,dx)-direction,r=Math.hypot(dx,dy);
       const u=Math.cos(theta)*r,v=Math.sin(theta)*r;
@@ -1471,9 +1529,10 @@ function lilyPadTexture(seed) {
       data[i+1]=base[1]+light+vein*3;
       data[i+2]=base[2]+light*.77;
       data[i+3]=255*clamp(.5+distance*radius,0,1);
-    }
+    }}
     g.putImageData(image,0,0);
-  });
+  }
+  const t=new THREE.CanvasTexture(cv); t.colorSpace=THREE.SRGBColorSpace; return t;
 }
 
 function pondReflectionTexture(){
@@ -2083,8 +2142,6 @@ function softBlur(px, w, h, r, passes) {
   }
   for (let i = 0; i < n; i++) { const a = c[3][i]; px[i * 4 + 3] = a * 255; if (a > 1e-4) { px[i * 4] = c[0][i] / a; px[i * 4 + 1] = c[1][i] / a; px[i * 4 + 2] = c[2][i] / a; } }
 }
-let cloudCache = null;
-let clearCloudCache = null;
 const CLEAR_CLOUDS = [
   { puffs: [[.23,.62,.13],[.36,.53,.16],[.47,.38,.19],[.59,.50,.16],[.72,.59,.13]], x:.73,y:.78, width:.47,speed:0.0053,opacity:.93 },
   { puffs: [[.18,.62,.09],[.31,.52,.13],[.44,.55,.14],[.65,.52,.11],[.78,.46,.09]], x:.20,y:.66, width:.50,speed:0.0075,opacity:.67 },
@@ -2092,10 +2149,15 @@ const CLEAR_CLOUDS = [
   { puffs: [[.20,.64,.08],[.32,.61,.11],[.55,.56,.11],[.69,.48,.14],[.81,.47,.08]], x:.84,y:.39, width:.44,speed:0.0086,opacity:.64 },
   { puffs: [[.29,.55,.11],[.43,.48,.14],[.59,.55,.10],[.72,.57,.07]], x:.53,y:.14, width:.37,speed:0.0046,opacity:.52 },
 ];
-function cloudTextures(clear = false) {
-  if (clear && clearCloudCache) return clearCloudCache;
-  if (!clear && cloudCache) return cloudCache;
-  const make = (seed, kind, profile) => {
+function cloudTextures(clear = false) { return Baked.get(clear ? 'clouds-clear' : 'clouds', () => cloudsGen(clear)); }
+function* cloudsGen(clear) {
+  const out = [];
+  if (clear) { for (let i = 0; i < CLEAR_CLOUDS.length; i++) out.push(yield* cloudGen(7.1 + i * 11, 'heap', CLEAR_CLOUDS[i])); }
+  else for (const [seed, kind] of [[3.1, 'heap'], [17.7, 'heap'], [29.3, 'heap'], [41.9, 'wisp'], [55.3, 'broken'], [63.7, 'broken']]) out.push(yield* cloudGen(seed, kind));
+  return out;
+}
+{
+  var cloudGen = function* (seed, kind, profile) {
     const w = Q.low ? 280 : 400, h = w / 2;
     const c = document.createElement('canvas'); c.width = w; c.height = h; const g = c.getContext('2d');
     const img = g.createImageData(w, h), px = img.data, dens = new Float32Array(w * h);
@@ -2112,7 +2174,7 @@ function cloudTextures(clear = false) {
         puffs.push([u, v, r]);
       }
     }
-    for (let y = 0; y < h; y++) for (let x = 0; x < w; x++) {
+    for (let y = 0; y < h; y++) { yield; for (let x = 0; x < w; x++) {
       // keep the cloud inside a margin so blur never reaches the texture edge
       const u = (x / w - 0.1) / 0.8, v = (y / h - 0.16) / 0.72; let d;
       if (kind === 'wisp') {
@@ -2139,12 +2201,12 @@ function cloudTextures(clear = false) {
         }
       }
       dens[y * w + x] = d;
-    }
+    }}
     // blurred density for smooth self-shadowing
     const bl = new Float32Array(w * h), tmp = new Float32Array(w * h), Rb = 5;
     for (let y = 0; y < h; y++) { let acc = 0; for (let x = -Rb; x < w + Rb; x++) { const xa = x + Rb, xr = x - Rb - 1; if (xa < w && xa >= 0) acc += Math.max(0, dens[y * w + xa]); if (xr >= 0 && xr < w) acc -= Math.max(0, dens[y * w + xr]); if (x >= 0 && x < w) tmp[y * w + x] = acc / (2 * Rb + 1); } }
     for (let x = 0; x < w; x++) { let acc = 0; for (let y = -Rb; y < h + Rb; y++) { const ya = y + Rb, yr = y - Rb - 1; if (ya < h && ya >= 0) acc += tmp[ya * w + x]; if (yr >= 0 && yr < h) acc -= tmp[yr * w + x]; if (y >= 0 && y < h) bl[y * w + x] = acc / (2 * Rb + 1); } }
-    for (let y = 0; y < h; y++) for (let x = 0; x < w; x++) {
+    for (let y = 0; y < h; y++) { if ((y & 3) === 3) yield; for (let x = 0; x < w; x++) {
       const i = y * w + x, d = dens[i], k = i * 4;
       if (d <= 0) { px[k + 3] = 0; continue; }
       // sunlight from above-left: march toward the sun through the blurred cloud
@@ -2161,7 +2223,8 @@ function cloudTextures(clear = false) {
       const br = profile ? [255, 255, 253] : [255, 253, 248];
       px[k] = lerp(dk[0], br[0], lit); px[k + 1] = lerp(dk[1], br[1], lit); px[k + 2] = lerp(dk[2], br[2], lit);
       px[k + 3] = 255 * smooth(clamp(d / (profile ? .36 : kind === 'wisp' ? 0.6 : 0.3), 0, 1)) * (kind === 'wisp' ? 0.6 : 0.97);
-    }
+    }}
+    yield;
     softBlur(px, w, h, profile ? (Q.low ? 5 : 7) : (Q.low ? 3 : 4), 3);
     // fade alpha to zero at the borders as a safety net
     for (let y = 0; y < h; y++) for (let x = 0; x < w; x++) {
@@ -2171,9 +2234,6 @@ function cloudTextures(clear = false) {
     g.putImageData(img, 0, 0);
     const t = new THREE.CanvasTexture(c); t.colorSpace = THREE.SRGBColorSpace; return t;
   };
-  if (clear) return clearCloudCache = CLEAR_CLOUDS.map((profile, i) => make(7.1+i*11, 'heap', profile));
-  cloudCache = [make(3.1, 'heap'), make(17.7, 'heap'), make(29.3, 'heap'), make(41.9, 'wisp'), make(55.3, 'broken'), make(63.7, 'broken')];
-  return cloudCache;
 }
 
 // slowly changing sky: clear noon -> golden afternoon -> rosy evening -> soft morning
@@ -2183,19 +2243,19 @@ const SKY_KEYS = [
   { top: [0.33, 0.44, 0.74], hor: [1.0, 0.74, 0.62], sun: [1.0, 0.66, 0.48], cl: [1, 0.87, 0.82] },
   { top: [0.3, 0.57, 0.86], hor: [0.9, 0.92, 0.95], sun: [1.0, 0.96, 0.9], cl: [0.98, 0.98, 1] },
 ];
-let cirrusCache = null;
 const CIRRUS = [
   {x:.70,y:.80,width:1.26,speed:.0038,opacity:.59,seed:12},
   {x:.39,y:.59,width:1.40,speed:.0045,opacity:.47,seed:34},
   {x:.84,y:.39,width:1.26,speed:.0051,opacity:.54,seed:27},
   {x:.23,y:.22,width:1.18,speed:.0041,opacity:.39,seed:58},
 ];
-function cirrusTextures() {
-  if (cirrusCache) return cirrusCache;
-  const width=Q.low?256:384, height=width/4;
-  return cirrusCache=CIRRUS.map(({seed})=>canvasTex(width,height,(g,w,h)=>{
+function cirrusTextures() { return Baked.get('cirrus', cirrusGen); }
+function* cirrusGen() {
+  const width=Q.low?256:384, height=width/4, out=[];
+  for(const {seed} of CIRRUS){
+    const cv=document.createElement('canvas'); cv.width=width; cv.height=height; const g=cv.getContext('2d'), w=width, h=height;
     const im=g.createImageData(w,h), p=im.data;
-    for(let y=0;y<h;y++)for(let x=0;x<w;x++){
+    for(let y=0;y<h;y++){ if((y&3)===3) yield; for(let x=0;x<w;x++){
       const u=x/(w-1), v=y/(h-1);
       const broad=fbm5(u*4.1+seed,v*4.2,seed);
       const drift=fbm5(u*3.4,v*2.2+seed,seed+9);
@@ -2205,9 +2265,11 @@ function cirrusTextures() {
       const fade=smooth(Math.min(1,u*7,(1-u)*7,v*7,(1-v)*7));
       const i=(y*w+x)*4;
       p[i]=237+fil*13;p[i+1]=245+fil*8;p[i+2]=255;p[i+3]=opacity*fade*212;
-    }
+    }}
     g.putImageData(im,0,0);
-  }));
+    const t=new THREE.CanvasTexture(cv); t.colorSpace=THREE.SRGBColorSpace; out.push(t);
+  }
+  return out;
 }
 
 function makeSky(scene, opt = {}) {
@@ -2904,7 +2966,7 @@ function createDandelion() {
   const tg = new THREE.Vector3(), hc = new THREE.Vector3(), prevHc = new THREE.Vector3(), headVel = new THREE.Vector3(), ax = new THREE.Vector3();
   const right = new THREE.Vector3(), other = new THREE.Vector3();
   const center = new THREE.Vector3(), vertex = new THREE.Vector3(), eye = new THREE.Vector3();
-  function writeSeed(obj, slot, origin, axis, across, sc) {
+  function writeSeed(obj, slot, origin, axis, across, sc, fade = 1) {
     other.crossVectors(axis,across).normalize();
     const offset = slot*36, width = sc*.29;
     const shade = fibreShade(axis,sky.sunDir);
@@ -2919,7 +2981,7 @@ function createDandelion() {
     for(let i=0;i<12;i++){
       const k=slot*48+i*4;
       obj.col[k]=obj.col[k+1]=obj.col[k+2]=shade;
-      obj.col[k+3]=i<8?sideOpacity:1;
+      obj.col[k+3]=(i<8?sideOpacity:1)*fade;
     }
   }
   function writeSeedCard(pos, offset, origin, across, up, width, bottom, top) {
@@ -2967,7 +3029,8 @@ function createDandelion() {
       }
       flushSeeds(headObj,slot);
     }
-    // flying seeds ride a gust and drift well off screen
+    // flying seeds ride a gust for 3–4 s, fade out over their last 0.5–1 s and are then dropped
+    // (no longer updated, uploaded or drawn), so one burst is gone before the next dandelion opens
     let slot = 0;
     const { hh, hw } = plant.view();
     for (let i = flying.length - 1; i >= 0; i--) {
@@ -2980,10 +3043,11 @@ function createDandelion() {
       f.pos.addScaledVector(f.vel, dt);
       f.ax.lerp(UP, 1 - Math.exp(-dt * 1.2)).normalize();
       f.right.addScaledVector(f.ax,-f.right.dot(f.ax)).normalize();
-      if (f.life > 25 || Math.abs(f.pos.x) > hw * 1.6 + 4 || Math.abs(f.pos.y) > hh * 1.6 + 4) { flying.splice(i, 1); continue; }
+      if (f.life >= f.end || Math.abs(f.pos.x) > hw * 1.6 + 4 || Math.abs(f.pos.y) > hh * 1.6 + 4) { flying.splice(i, 1); continue; }
+      const fade = smooth(clamp((f.end - f.life) / f.fadeLen, 0, 1));
       ax.copy(f.ax);ax.x+=.12*Math.sin(f.life*3+f.ph);ax.z+=.09*Math.cos(f.life*2.2+f.ph);ax.normalize();
       right.copy(f.right).addScaledVector(ax,-f.right.dot(ax)).normalize();
-      writeSeed(flyObj, slot++, f.pos, ax, right, f.sc);
+      writeSeed(flyObj, slot++, f.pos, ax, right, f.sc, fade);
     }
     flushSeeds(flyObj,slot);
   }
@@ -2997,7 +3061,7 @@ function createDandelion() {
       const axw = s.d.clone().applyQuaternion(qh);
       const pos = hc.clone().addScaledVector(axw, R * 0.13);
       const vel = axw.clone().multiplyScalar(rand(2.8, 6)).add(new THREE.Vector3(rand(-0.8, 0.8), rand(-0.2, 1.0), rand(-0.6, 0.6))).addScaledVector(gust, 0.5).addScaledVector(headVel, 0.25);
-      flying.push({ pos, vel, ax: axw, right:s.right.clone().applyQuaternion(qh), life: 0, ph: Math.random() * 10, sc:sc*s.size });
+      flying.push({ pos, vel, ax: axw, right:s.right.clone().applyQuaternion(qh), life: 0, end: rand(3, 4), fadeLen: rand(0.5, 1), ph: Math.random() * 10, sc:sc*s.size });
     }
     while (flying.length > flyObj.cap) flying.shift();
   }
@@ -4214,14 +4278,17 @@ async function prepare(t) {
   });
   hidden.forEach(o => o.visible = false);
 }
-// keep the loader up until frames come in steadily (or 4 s at most)
+// keep the loader up until the first frames settle: shaders and textures are already on the GPU (prepare),
+// so this only hides the last first-frame hitches. Done when 6 frames in a row run at an even pace — whatever
+// the TV's own pace is (a TV that draws a toy at 30 fps is steady at 33 ms) — or after 1.5 s at most.
 function waitStable() {
   return new Promise(res => {
-    let t0 = 0, good = 0, prev = 0;   // frame timestamps only, so the 4 s cap always holds
+    let t0 = 0, prev = 0; const ft = [];
     const tick = now => {
       if (!t0) { t0 = prev = now; requestAnimationFrame(tick); return; }
-      const ft = now - prev; prev = now; good = ft < 34 ? good + 1 : 0;
-      if ((good >= 12 && now - t0 > 450) || now - t0 > 4000) res(); else requestAnimationFrame(tick);
+      ft.push(now - prev); prev = now; if (ft.length > 6) ft.shift();
+      const steady = ft.length === 6 && Math.max(...ft) < Math.min(...ft) * 1.6 + 8;
+      if ((steady && now - t0 > 200) || now - t0 > 1500) res(); else requestAnimationFrame(tick);
     };
     requestAnimationFrame(tick);
   });
@@ -4233,21 +4300,27 @@ async function enter(name) {
   Snd.init(); Snd.hold(true); Snd.preloadWater(name); closeOpts(); Tut.onEntering();
   loader.classList.add('show');
   await frames(2);                                   // let the loader paint before the heavy work
+  const tIn = performance.now();
   if (!toys[name]) toys[name] = makers[name]();
+  const tBuilt = performance.now();
   current = toys[name]; currentName = name;
   W = innerWidth; H = innerHeight; renderer.setSize(W, H, false); current.resize();
   if (!current.frame) renderer.toneMapping = current.toneMapping;
   home.classList.add('hide'); Ads.sync();
+  canvas.style.visibility = current.frame ? 'hidden' : '';   // under the aquarium's own canvas: don't make the TV composite a second full screen
   const opened = current;
   if (opened.frame) {
     const success = await opened.ready;
     if (current !== opened) return;
+    Stats.entry = { name, build: tBuilt - tIn, prep: performance.now() - tBuilt, wait: 0, total: performance.now() - tIn };
     if (!success) { const why = opened.failReason; entering = false; loader.classList.remove('show'); Snd.hold(false); exitToy(); toast('수족관을 열지 못했어요' + (why ? ' — ' + why : ''), 6000); return; }
   } else {
     await prepare(opened);
+    const tPrep = performance.now();
     warming = true; last = performance.now();
     await waitStable();
     warming = false;
+    Stats.entry = { name, build: tBuilt - tIn, prep: tPrep - tBuilt, wait: performance.now() - tPrep, total: performance.now() - tIn };
   }
   Snd.ambient(current.ambient); Snd.hold(false);
   hud.classList.add('show'); loader.classList.remove('show'); AutoHand.start(name);
@@ -4279,31 +4352,45 @@ function exitToy() {
   const old = current; delete toys[currentName];
   if (old?.frame) old.dispose(); else if (old) setTimeout(() => disposeToy(old), 60);
   currentName = '';
-  current = null; halfRate = false; slowSince = 0; applyPR(PR.max); AutoHand.stop(); Snd.stopAmbient(); home.classList.remove('hide'); layoutHome(); hud.classList.remove('show'); hint.classList.remove('show');
+  current = null; halfRate = false; slowSince = 0; applyPR(PR.max); canvas.style.visibility = ''; AutoHand.stop(); Snd.stopAmbient(); home.classList.remove('hide'); layoutHome(); hud.classList.remove('show'); hint.classList.remove('show');
   Ads.sync(); Tut.onExit();
   try { if (document.fullscreenElement) document.exitFullscreen().catch(() => {}); } catch (e) {}
   try { wakeLock && wakeLock.release(); wakeLock = null; } catch (e) {}
 }
 // fit all toy cards on one screen: pick the column count that gives the biggest cards
 const gridEl = document.querySelector('.grid');
+const fitMemo = { key: '', w: 0 };
 function fitGrid() {
   if (home.classList.contains('hide')) return;
   const cards = [...gridEl.querySelectorAll('.card')], n = cards.length;
   const gap = Math.max(10, Math.min(18, Math.round(Math.min(innerWidth, innerHeight) * 0.03)));
   gridEl.style.setProperty('--gap', gap + 'px');
   const GW = gridEl.clientWidth, GH = gridEl.clientHeight - 8;
+  const hs = {};
+  const fitH = w => hs[w] ?? (gridEl.style.setProperty('--cw', w + 'px'), gridEl.classList.toggle('compact', w < 150), hs[w] = cards[0].offsetHeight);
   const fits = (c, w) => {
-    gridEl.style.setProperty('--cw', w + 'px'); gridEl.classList.toggle('compact', w < 150);
-    const rows = Math.ceil(n / c), h = cards[0].offsetHeight + 6;
+    const rows = Math.ceil(n / c), h = fitH(w) + 6;
     return rows * h + (rows - 1) * gap <= GH;
   };
   let best = { c: 0, w: 0 };
   const C = n > 6 ? 4 : 3; gridEl.style.setProperty('--cols', C);
   for (let c = C; c <= C; c++) {   // TV: a calm fixed grid (3 × 2, or 4 + 3 with seven toys)
     let hi = Math.min(300, Math.floor((GW - gap * (c - 1)) / c)), lo = 70;
+    const key = [c, GW, GH, gap, n, hi, document.fonts?.status].join();
+    if (fitMemo.key === key) { if (fitMemo.w > best.w) best = { c, w: fitMemo.w }; continue; }   // same space as last time: no re-measuring
     if (hi < lo || !fits(c, lo)) continue;
     if (fits(c, hi)) lo = hi;
-    else while (hi - lo > 2) { const mid = (lo + hi) >> 1; if (fits(c, mid)) lo = mid; else hi = mid; }
+    else {
+      // card height grows almost linearly with its width: aim straight at the fitting width (a few layouts
+      // instead of a long bisection, which re-lays out the whole page each step on a slow TV)
+      while (hi - lo > 2) {
+        const hLo = (fitH(lo)), hHi = fitH(hi), rows = Math.ceil(n / c), target = (GH - (rows - 1) * gap) / rows - 6;
+        let mid = hHi > hLo ? Math.floor(lo + (hi - lo) * (target - hLo) / (hHi - hLo)) : (lo + hi) >> 1;
+        mid = clamp(mid, lo + 1, hi - 1);
+        if (fits(c, mid)) { lo = mid; if (!fits(c, mid + 1)) break; lo = mid + 1; } else hi = mid;
+      }
+    }
+    fitMemo.key = key; fitMemo.w = lo;
     if (lo > best.w) best = { c, w: lo };
   }
   // nothing fits (tiny window): two comfortable columns and let it scroll
@@ -4324,6 +4411,7 @@ function layoutHome() {
   }
 }
 layoutHome();
+const homeReadyAt = performance.now();   // app start time, for the stats overlay
 if (document.fonts && document.fonts.ready) document.fonts.ready.then(layoutHome);
 addEventListener('orientationchange', () => setTimeout(layoutHome, 200));
 const titleEl = document.getElementById('title');
@@ -4336,6 +4424,18 @@ const closeTitle = () => {
 titleEl.addEventListener('click', closeTitle);
 titleEl.addEventListener('keydown', e => { if (e.key === 'Enter' || e.key === ' ') closeTitle(); });
 document.querySelectorAll('.card').forEach(b => b.addEventListener('click', () => { Hap.tap(); enter(b.dataset.toy); }));
+// While the title and home screens wait for the remote, make the slow textures of every toy in the background
+// (a few rows per frame), so entering a toy only has to put them on the GPU. The focused toy goes first.
+function prewarm() {
+  Baked.ahead('laser-wall', laserWallGen, 'laser');
+  Baked.ahead('cirrus', cirrusGen, 'dandelion');
+  koiSkinAsync('kohaku'); koiSkinAsync('showa');
+  Baked.ahead('pond-floor', pondFloorGen, 'koi');
+  for (let v = 0; v < 6; v++) Baked.ahead('lily-' + v, () => lilyPadGen(v), 'koi');
+  Baked.ahead('clouds-clear', () => cloudsGen(true), 'foxtail');
+}
+prewarm();
+document.querySelectorAll('.card').forEach(b => b.addEventListener('focus', () => Baked.first(b.dataset.toy)));
 
 // long-press back
 const back = document.getElementById('back');
@@ -4495,8 +4595,38 @@ document.addEventListener('visibilitychange', () => {
 });
 addEventListener('resize', () => { W = innerWidth; H = innerHeight; renderer.setSize(W, H, false); current && current.resize(); layoutHome(); });
 
+// ---------- hidden stats overlay (remote: ↑ ↑ ↓ ↓ ← → ← →) — checks speed and sharpness on the real TV ----------
+const Stats = {
+  el: document.getElementById('stats'), on: /stats/.test(location.hash), ft: [], t: 0, entry: null,
+  frame(ms) { if (this.on) { this.ft.push(ms); if (this.ft.length > 120) this.ft.shift(); } },
+  toggle() { this.on = !this.on; this.el.classList.toggle('show', this.on); this.ft.length = 0; this.paint(); },
+  paint() {
+    if (!this.on) return;
+    const f = [...this.ft].sort((a, b) => a - b), avg = f.length ? f.reduce((a, b) => a + b, 0) / f.length : 0;
+    const p95 = f.length ? f[Math.floor(f.length * 0.95)] : 0;
+    const buf = renderer.getDrawingBufferSize(new THREE.Vector2());
+    const lines = [`GPU  ${Q.gpu.replace(/^ANGLE \(|\)$/g, '').slice(0, 52) || '?'}   화면 ${innerWidth}×${innerHeight} ×${(devicePixelRatio || 1).toFixed(2)}`,
+      `앱 시작  ${(homeReadyAt / 1000).toFixed(2)} s`];
+    if (current?.frame) {
+      let a = null; try { a = current.frame.contentWindow.aquariumStats?.(); } catch (e) {}
+      if (a) lines.push(`수족관  ${a.w}×${a.h}  ${a.fps.toFixed(0)} fps (${a.ms.toFixed(1)} ms)  단계 ${a.tier}  물고기 ${a.fish}`);
+    } else if (current) {
+      lines.push(`그리기  ${buf.x}×${buf.y} (${Math.round(PR.cur / PR.max * 100)}%)  ${halfRate ? '30 fps 고정' : '60 fps 목표'}`,
+        `프레임  평균 ${avg.toFixed(1)} ms = ${avg ? (1000 / avg).toFixed(0) : '-'} fps   느린 5% ${p95.toFixed(1)} ms`);
+    }
+    if (this.entry) { const e = this.entry; lines.push(`입장 ${e.name}  ${(e.total / 1000).toFixed(2)} s  (만들기 ${(e.build / 1000).toFixed(2)} · 셰이더 ${(e.prep / 1000).toFixed(2)} · 안정 ${(e.wait / 1000).toFixed(2)})`); }
+    lines.push(`배경 준비 남음  ${bgJobs.length}`);
+    this.el.textContent = lines.join('\n');
+  },
+};
+setInterval(() => Stats.paint(), 500);
+{ const code = ['ArrowUp', 'ArrowUp', 'ArrowDown', 'ArrowDown', 'ArrowLeft', 'ArrowRight', 'ArrowLeft', 'ArrowRight']; let at = 0, t = 0;
+  addEventListener('keydown', e => { const now = performance.now(); if (now - t > 1500) at = 0; t = now; at = e.key === code[at] ? at + 1 : (e.key === code[0] ? 1 : 0); if (at === code.length) { at = 0; Stats.toggle(); } }, true); }
+if (Stats.on) Stats.el.classList.add('show');
+
 let ftEma = 16, lastAdj = 0;
-// when even the lowest resolution can't hold ~45 fps, draw every other frame: an even 30 fps looks smoother than a jittery 40
+// when a toy can't hold ~52 fps at full resolution, draw every other frame: an even 30 fps looks smoother than a
+// jittery 40, and gives the TV twice the time per frame without blurring the picture
 let halfRate = false, slowSince = 0, skip = false;
 function applyPR(v) { PR.cur = v; renderer.setPixelRatio(v); renderer.setSize(W, H, false); current && current.resize(); }
 function loop(now) {
@@ -4511,11 +4641,17 @@ function loop(now) {
   // adaptive resolution (only once the toy is up and the tab is visible)
   if (warming || entering || document.hidden || raw > 250) return;
   ftEma = ftEma * 0.93 + raw * 0.07;
-  if (!halfRate && PR.cur <= PR.min + 0.01 && ftEma > 22) { if (!slowSince) slowSince = now; else if (now - slowSince > 3000) halfRate = true; }
-  else slowSince = 0;
-  if (halfRate) return;
-  if (now - lastAdj > 1500 && ftEma > 21 && PR.cur > PR.min + 0.01) { applyPR(Math.max(PR.min, PR.cur - 0.15)); lastAdj = now; ftEma = 16.7; }
-  else if (now - lastAdj > 5000 && ftEma < 14 && PR.cur < PR.max - 0.01) { applyPR(Math.min(PR.max, PR.cur + 0.1)); lastAdj = now; }
+  Stats.frame(raw);
+  if (!halfRate) {
+    // 1) below ~52 fps for 2 s: lock to 30 fps, resolution untouched
+    if (ftEma > 19.2) { if (!slowSince) slowSince = now; else if (now - slowSince > 2000) { halfRate = true; slowSince = 0; lastAdj = now; ftEma = 33.3; } }
+    else slowSince = 0;
+    return;
+  }
+  // 2) locked at 30 fps (frames 33 ms apart): if even that slips below ~27 fps for 3 s, step the resolution down a
+  //    little (85 % at the lowest); give it back when there is clear headroom again
+  if (now - lastAdj > 3000 && ftEma > 37 && PR.cur > PR.min + 0.001) { applyPR(Math.max(PR.min, PR.cur - PR.max * 0.05)); lastAdj = now; ftEma = 33.3; }
+  else if (now - lastAdj > 8000 && ftEma < 34.5 && PR.cur < PR.max - 0.001) { applyPR(Math.min(PR.max, PR.cur + PR.max * 0.05)); lastAdj = now; }
 }
 requestAnimationFrame(loop);
 

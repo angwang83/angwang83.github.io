@@ -268,7 +268,7 @@ h1{margin:0;white-space:nowrap;font-weight:400;font-size:clamp(32px,7vw,48px);li
     <section>
       <h3>기타</h3>
       <p class="note tvpolicy">개인정보처리방침<br><b>angwang83.github.io/nyang/privacy.html</b><br>TV 버전은 광고가 없고 개인정보를 수집하지 않아요.</p>
-      <p class="note">냥냥 놀이터 TV v1.2</p>
+      <p class="note">냥냥 놀이터 TV v1.2.5</p>
     </section>
   </div>
 </div>
@@ -2966,7 +2966,7 @@ function createDandelion() {
   const tg = new THREE.Vector3(), hc = new THREE.Vector3(), prevHc = new THREE.Vector3(), headVel = new THREE.Vector3(), ax = new THREE.Vector3();
   const right = new THREE.Vector3(), other = new THREE.Vector3();
   const center = new THREE.Vector3(), vertex = new THREE.Vector3(), eye = new THREE.Vector3();
-  function writeSeed(obj, slot, origin, axis, across, sc) {
+  function writeSeed(obj, slot, origin, axis, across, sc, fade = 1) {
     other.crossVectors(axis,across).normalize();
     const offset = slot*36, width = sc*.29;
     const shade = fibreShade(axis,sky.sunDir);
@@ -2981,7 +2981,7 @@ function createDandelion() {
     for(let i=0;i<12;i++){
       const k=slot*48+i*4;
       obj.col[k]=obj.col[k+1]=obj.col[k+2]=shade;
-      obj.col[k+3]=i<8?sideOpacity:1;
+      obj.col[k+3]=(i<8?sideOpacity:1)*fade;
     }
   }
   function writeSeedCard(pos, offset, origin, across, up, width, bottom, top) {
@@ -3029,7 +3029,8 @@ function createDandelion() {
       }
       flushSeeds(headObj,slot);
     }
-    // flying seeds ride a gust and drift well off screen
+    // flying seeds ride a gust for 3–4 s, fade out over their last 0.5–1 s and are then dropped
+    // (no longer updated, uploaded or drawn), so one burst is gone before the next dandelion opens
     let slot = 0;
     const { hh, hw } = plant.view();
     for (let i = flying.length - 1; i >= 0; i--) {
@@ -3042,10 +3043,11 @@ function createDandelion() {
       f.pos.addScaledVector(f.vel, dt);
       f.ax.lerp(UP, 1 - Math.exp(-dt * 1.2)).normalize();
       f.right.addScaledVector(f.ax,-f.right.dot(f.ax)).normalize();
-      if (f.life > 25 || Math.abs(f.pos.x) > hw * 1.6 + 4 || Math.abs(f.pos.y) > hh * 1.6 + 4) { flying.splice(i, 1); continue; }
+      if (f.life >= f.end || Math.abs(f.pos.x) > hw * 1.6 + 4 || Math.abs(f.pos.y) > hh * 1.6 + 4) { flying.splice(i, 1); continue; }
+      const fade = smooth(clamp((f.end - f.life) / f.fadeLen, 0, 1));
       ax.copy(f.ax);ax.x+=.12*Math.sin(f.life*3+f.ph);ax.z+=.09*Math.cos(f.life*2.2+f.ph);ax.normalize();
       right.copy(f.right).addScaledVector(ax,-f.right.dot(ax)).normalize();
-      writeSeed(flyObj, slot++, f.pos, ax, right, f.sc);
+      writeSeed(flyObj, slot++, f.pos, ax, right, f.sc, fade);
     }
     flushSeeds(flyObj,slot);
   }
@@ -3059,7 +3061,7 @@ function createDandelion() {
       const axw = s.d.clone().applyQuaternion(qh);
       const pos = hc.clone().addScaledVector(axw, R * 0.13);
       const vel = axw.clone().multiplyScalar(rand(2.8, 6)).add(new THREE.Vector3(rand(-0.8, 0.8), rand(-0.2, 1.0), rand(-0.6, 0.6))).addScaledVector(gust, 0.5).addScaledVector(headVel, 0.25);
-      flying.push({ pos, vel, ax: axw, right:s.right.clone().applyQuaternion(qh), life: 0, ph: Math.random() * 10, sc:sc*s.size });
+      flying.push({ pos, vel, ax: axw, right:s.right.clone().applyQuaternion(qh), life: 0, end: rand(3, 4), fadeLen: rand(0.5, 1), ph: Math.random() * 10, sc:sc*s.size });
     }
     while (flying.length > flyObj.cap) flying.shift();
   }
