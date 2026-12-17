@@ -157,6 +157,9 @@ h1{margin:0;white-space:nowrap;font-weight:400;font-size:clamp(32px,7vw,48px);li
 #hint{position:fixed;left:calc(max(12px,var(--sa-left)) + 66px);top:calc(max(12px,var(--sa-top)) + 14px);color:#fff;
   background:rgba(0,0,0,.35);padding:6px 12px;border-radius:14px;font-size:15px;opacity:0;transition:opacity .6s;pointer-events:none;z-index:5}
 #hint.show{opacity:1}
+/* iPad/iPhone Safari draws its own "exit full screen" button in the top-left corner, so ← moves to the top-right there */
+html.back-right #hud{left:auto;right:0;padding:max(12px,var(--sa-top)) max(12px,var(--sa-right)) 0 0}
+html.back-right #hint{left:auto;right:calc(max(12px,var(--sa-right)) + 66px)}
 #title{position:fixed;inset:0;z-index:9;background:radial-gradient(120% 90% at 50% 38%,#ffa487 0%,#ff8a6b 55%,#f26f52 100%);display:flex;flex-direction:column;align-items:center;justify-content:center;
   padding:max(24px,var(--sa-top)) 20px max(16px,var(--sa-bottom));color:#fff;cursor:pointer;transition:opacity .9s ease;overflow:hidden}
 #title.out{opacity:0;pointer-events:none}
@@ -208,7 +211,7 @@ h1{margin:0;white-space:nowrap;font-weight:400;font-size:clamp(32px,7vw,48px);li
     <p class="tsub">고양이를 위한 장난감 상자</p>
   </div>
   <p class="tstart">화면을 터치하면 시작해요</p>
-  <footer class="tfoot"><span>© 2026 angwang83</span><span>v1.0.4</span></footer>
+  <footer class="tfoot"><span>© 2026 angwang83</span><span>v1.0.10</span></footer>
 </div>
 
 <div id="home" class="pre">
@@ -4030,6 +4033,10 @@ const $ = id => document.getElementById(id);
 let toastT = 0;
 function toast(msg, ms = 2600) { const t = $('toast'); t.textContent = msg; t.classList.add('show'); clearTimeout(toastT); toastT = setTimeout(() => t.classList.remove('show'), ms); }
 const isApp = () => !!(window.NyangAndroid && window.NyangAndroid.setBanner);
+// iPadOS reports itself as a Mac, so a Mac with a touch screen is an iPad
+const appleTouch = /iPad|iPhone|iPod/.test(navigator.userAgent) || (/Macintosh/.test(navigator.userAgent) && navigator.maxTouchPoints > 0);
+if ((appleTouch && !window.NyangAndroid) || /[?&]backright\b/.test(location.search)) document.documentElement.classList.add('back-right');
+const backSide = () => document.documentElement.classList.contains('back-right') ? '오른쪽' : '왼쪽';
 const PRIVACY_URL = 'https://angwang83.github.io/nyang/privacy.html';
 
 // ---------------- guardian check: outside links sit behind a small sum (cats can't do maths) ----------------
@@ -4148,7 +4155,7 @@ const Tut = {
       this.timer = setTimeout(() => this.step === 'play' && this.show('leave'), 9000);
     } else if (step === 'leave') {
       this.target = back; this.allow = [back, canvas]; finger.classList.add('hold');
-      text.innerHTML = '잘했어요! 다 놀았으면 왼쪽 위 <b>← 버튼을 1초 동안 꾹</b> 눌러 나와요.<br>짧게 누르면 안 나가져요 — 고양이가 실수로 나가지 않게요.';
+      text.innerHTML = `잘했어요! 다 놀았으면 ${backSide()} 위 <b>← 버튼을 1초 동안 꾹</b> 눌러 나와요.<br>짧게 누르면 안 나가져요 — 고양이가 실수로 나가지 않게요.`;
       btn('건너뛰기', 'ghost', () => this.finish());
     } else if (step === 'done') {
       this.target = $('optBtn'); this.allow = []; el.classList.add('nofinger');
