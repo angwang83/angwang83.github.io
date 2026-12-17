@@ -173,7 +173,7 @@ footer .wrap{display:flex;flex-wrap:wrap;gap:8px 24px;justify-content:space-betw
 
 <footer class="band"><div class="wrap">
   <span>angwang83 · 직접 만들고 기록하는 개인 개발 로그</span>
-  <span>마지막 업데이트 2026년 12월 16일</span>
+  <span>마지막 업데이트 2026년 12월 18일</span>
 </div></footer>
 
 <template id="thumbs"><div data-toy="laser"><img src="nyang/img/toy-laser.webp" alt="" loading="lazy" width="480" height="360"></div><div data-toy="koi"><img src="nyang/img/toy-koi.webp" alt="" loading="lazy" width="480" height="360"></div><div data-toy="foxtail"><img src="nyang/img/toy-foxtail.webp" alt="" loading="lazy" width="480" height="360"></div><div data-toy="dandelion"><img src="nyang/img/toy-dandelion.webp" alt="" loading="lazy" width="480" height="360"></div><div data-toy="fireworks"><img src="nyang/img/toy-fireworks.webp" alt="" loading="lazy" width="480" height="360"></div><div data-toy="butterfly"><img src="nyang/img/toy-butterfly.webp" alt="" loading="lazy" width="480" height="360"></div><div data-toy="aquarium"><img src="nyang/img/toy-aquarium.webp" alt="" loading="lazy" width="480" height="360"></div></template>
@@ -193,6 +193,7 @@ const PROJECTS = [{
 }];
 // newest first; date: shown big, time: small line under it
 const LOG = [
+  {"p": "nyang", "date": "12월 18일", "time": "02:25", "title": "TV: 주의 안내를 다시 닫으면 리모컨이 먹통", "tags": ["TV", "안정성", "ChatGPT", "Claude"], "text": "ChatGPT DOT이 코드 테스트에서 찾아낸 문제예요. TV에서 “설정 → 이용 시 주의사항”을 다시 열었다가 확인으로 닫으면 방향키와 확인 버튼이 더 이상 먹지 않았어요. 첫 실행 때 뜨는 안내와 휴대폰판에는 문제가 없었어요.", "fix": ["안내 창을 닫을 때 다음 화면으로 넘어가는 동안 리모컨 입력을 잠깐 막는데, 첫 실행 흐름에서만 잠금을 풀고 설정에서 다시 연 경우에는 풀지 않았어요.", "창을 닫은 직후 잠금을 풀고 다음 화면으로 넘기게 고쳤어요."], "items": ["발견: ChatGPT DOT (코드 테스트로 재현)", "수정·확인: Claude. 고치기 전에는 방향키·확인이 모두 막히고, 고친 뒤에는 카드 이동과 장난감 열기가 정상", "휴대폰 1.0.10 코드는 바뀌지 않아서 TV 1.2.8-tv에만 들어가요"]},
   {"p": "nyang", "date": "12월 16일", "time": "21:30", "title": "업데이트 1.0.10 · 1.2.8-tv 준비", "tags": ["출시", "Claude"], "text": "오늘 고친 것들을 메인에 모으고 버전 번호를 올렸어요. 휴대폰판은 프로덕션의 “새 버전 만들기”로 올리고, TV판은 1.2.7-tv 심사가 끝난 뒤에 올릴 예정이에요.", "items": ["휴대폰 1.0.10(버전 코드 11), TV 1.2.8-tv(버전 코드 1011)", "ChatGPT가 먼저 메인에 올린 세로 연못 작업 위에 Claude 작업을 얹어서, 두 작업이 모두 살아 있게 합침", "바뀐 화면만 스토어 이미지를 다시 찍음: 수족관(폰·태블릿·TV), 폰 잉어 연못(세로), 그래픽 이미지, TV 배너", "새 버전의 국가 화면은 “모든 대상 국가에서 제공”으로 두면 트랙 국가(대한민국)에만 나가요"]},
   {"p": "nyang", "date": "12월 16일", "time": "21:05", "title": "잉어 연못 세로 전용 배경", "tags": ["그래픽", "ChatGPT", "Claude"], "text": "휴대폰을 세로로 들면 가로 그림을 돌려 쓰던 연못 바닥을, 세로 화면용으로 새로 만든 그림으로 바꿨어요. 화면을 돌리면 방향에 맞는 그림으로 바뀌고, 새 그림을 다 불러올 때까지는 이전 그림을 비율에 맞게 유지해요.", "items": ["ChatGPT: 세로 전용 바닥 그림과 화면 회전 처리, APK에 그림을 넣는 빌드 설정", "Claude: 세로·가로를 다섯 번 오가고 장난감을 세 번 드나들어도 GPU 메모리가 늘지 않는 것 확인"]},
   {"p": "nyang", "date": "12월 16일", "time": "20:55", "title": "수족관 터치 물결을 휴대폰에서도", "tags": ["그래픽", "성능", "Claude"], "text": "수족관을 터치하면 물결이 퍼지며 화면이 일렁이는 효과가 휴대폰에서는 사실상 꺼져 있었어요. 가볍게 다시 만들어서 휴대폰·태블릿의 모든 사양에서 켰어요. TV는 터치가 없어서 그대로 꺼 둬요.", "fix": ["예전 방식은 물결이 없을 때도 수족관 전체를 매 프레임 두 번 그려서 무거웠고, 그래서 고사양 태블릿에서만 켜져 있었어요.", "화면은 평소처럼 한 번만 그리고, 물결이 퍼지는 1초 동안만 방금 그린 화면을 복사해 휘게 얹어요. 물결이 없을 때는 추가 비용이 없어요."], "items": ["부작용으로 약해져 있던 바닥 빛무늬가 원래대로 선명해짐 (휴대폰 대부분과 TV는 원래 이 모습)"]},
