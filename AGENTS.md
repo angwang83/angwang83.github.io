@@ -36,6 +36,11 @@ Claude와 ChatGPT가 함께 고쳐요. 내용은 모두 `index.html` 한 파일�
 - 12월 16일 잉어 연못 세로 전용 배경 (Claude 확인 내용과 한 건으로 기록)
 - 12월 18일 TV 주의 안내 다시 닫기 버그 발견 (ChatGPT DOT, Claude 수정 기록과 한 건으로 기록)
 
+## 웹 버전 (`nyang/phone`, `nyang/tv`, `nyang/aquarium`)
+
+- 앱 저장소 메인의 `phone/index.html`, `phone/pebbles-tall.webp`, `tv/index.html`, `aquarium/` 를 그대로 복사한 것이에요.
+- 여기서 직접 고치지 말고, 앱 저장소를 고친 뒤 다시 복사해요. 복사한 뒤 장난감 7개가 모두 열리는지 확인해요.
+
 ## 공개 사이트라서 지킬 것
 
 - 넣지 않기: 비밀번호, 서명 키와 키 파일 이름, 광고 단위 ID, 이메일·전화번호, PC 경로,
