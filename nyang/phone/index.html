@@ -2583,6 +2583,8 @@ function createFoxtail() {
     for (let k = 0; k < DN; k++) {
       if (dLife[k] <= 0) { dCol[k * 4 + 3] = 0; continue; }
       dLife[k] -= dt;
+      // the last step can take life below 0: Math.pow(negative, 0.7) is NaN, and iPad GPUs draw a NaN alpha as a white dot
+      if (dLife[k] <= 0) { dCol[k * 4 + 3] = 0; continue; }
       dVel[k * 3] = dVel[k * 3] * drag + Math.sin(t * 1.3 + dPh[k]) * 0.15 * dt; dVel[k * 3 + 1] = dVel[k * 3 + 1] * drag - 0.12 * dt; dVel[k * 3 + 2] *= drag;
       dPos[k * 3] += dVel[k * 3] * dt; dPos[k * 3 + 1] += dVel[k * 3 + 1] * dt; dPos[k * 3 + 2] += dVel[k * 3 + 2] * dt;
       const life = dLife[k] / dMax[k], fadeIn = clamp((1 - life) * 12, 0, 1);
@@ -3882,7 +3884,7 @@ function waitStable() {
 }
 async function enter(name) {
   if (entering || current) return; entering = true;
-  try { const el = document.documentElement; if (el.requestFullscreen && !document.fullscreenElement) el.requestFullscreen().catch(() => {}); } catch (e) {}
+  FS.on(); FS.tip();
   try { if (navigator.wakeLock) navigator.wakeLock.request('screen').then(l => wakeLock = l).catch(() => {}); } catch (e) {}
   Snd.init(); Snd.hold(true); Snd.preloadSounds(name); closeOpts(); Tut.onEntering();
   loader.classList.add('show');
@@ -3935,7 +3937,6 @@ function exitToy() {
   currentName = '';
   current = null; Snd.stopAmbient(); home.classList.remove('hide'); layoutHome(); hud.classList.remove('show'); hint.classList.remove('show');
   Ads.sync(); Tut.onExit();
-  try { if (document.fullscreenElement) document.exitFullscreen().catch(() => {}); } catch (e) {}
   try { wakeLock && wakeLock.release(); wakeLock = null; } catch (e) {}
 }
 // fit all toy cards on one screen: pick the column count that gives the biggest cards
@@ -4012,7 +4013,7 @@ document.getElementById('noticeAgain').onclick = () => { closeOpts(); setTimeout
 const titleEl = document.getElementById('title');
 const closeTitle = () => {
   if (titleEl.classList.contains('out')) return;
-  Snd.init(); if (Snd.on) Snd.sparkle(true);
+  FS.on(); Snd.init(); if (Snd.on) Snd.sparkle(true);
   titleEl.classList.add('out'); home.classList.add('anim'); requestAnimationFrame(() => home.classList.remove('pre'));
   const firstRun = !Notice.seen() || !Tut.isDone();
   if (firstRun) Lock.hold();
@@ -4036,6 +4037,28 @@ const isApp = () => !!(window.NyangAndroid && window.NyangAndroid.setBanner);
 // iPadOS reports itself as a Mac, so a Mac with a touch screen is an iPad
 const appleTouch = /iPad|iPhone|iPod/.test(navigator.userAgent) || (/Macintosh/.test(navigator.userAgent) && navigator.maxTouchPoints > 0);
 if ((appleTouch && !window.NyangAndroid) || /[?&]backright\b/.test(location.search)) document.documentElement.classList.add('back-right');
+
+// ---------------- fullscreen (browser only) ----------------
+// The Android app is fullscreen by itself. In a browser, fullscreen starts with the first tap and stays on
+// through home and toys; if the browser drops it, the next touch brings it back (Back leaves as usual).
+// iPad/iPhone Safari is never asked: there quick taps in fullscreen look like "typing on a fake keyboard",
+// so Safari warns and leaves fullscreen. A home-screen web app is fullscreen on its own instead.
+const standalone = navigator.standalone === true || matchMedia('(display-mode: standalone), (display-mode: fullscreen)').matches;
+const FS = {
+  can: !window.NyangAndroid && !appleTouch && !standalone && !!document.documentElement.requestFullscreen,
+  want: false,
+  on() {
+    if (!FS.can) return; FS.want = true;
+    if (!document.fullscreenElement) { try { document.documentElement.requestFullscreen({ navigationUI: 'hide' }).catch(() => {}); } catch (e) {} }
+  },
+  // Safari in a tab: say once per visit how to get fullscreen
+  tip() {
+    if (!appleTouch || window.NyangAndroid || standalone) return;
+    try { if (sessionStorage.getItem('fsTip')) return; sessionStorage.setItem('fsTip', '1'); } catch (e) {}
+    toast('전체화면으로 놀려면 공유 버튼 → “홈 화면에 추가”를 누르고, 홈 화면 아이콘으로 열어 주세요.', 7000);
+  },
+};
+if (FS.can) addEventListener('pointerup', e => { if (FS.want && !document.fullscreenElement && e.pointerType !== 'mouse') FS.on(); }, true);
 const backSide = () => document.documentElement.classList.contains('back-right') ? '오른쪽' : '왼쪽';
 const PRIVACY_URL = 'https://angwang83.github.io/nyang/privacy.html';
 
@@ -4225,14 +4248,18 @@ document.addEventListener('visibilitychange', () => {
   if (Snd.ctx) { if (document.hidden) Snd.ctx.suspend().catch(() => {}); else if (current) Snd.ctx.resume().catch(() => {}); }
   if (!document.hidden && current && navigator.wakeLock) navigator.wakeLock.request('screen').then(l => wakeLock = l).catch(() => {});
 });
-addEventListener('resize', () => { W = innerWidth; H = innerHeight; renderer.setSize(W, H, false); current && current.resize(); layoutHome(); });
+// Resizing the canvas wipes what is on it. Done outside a frame, the browser can show that empty (black) canvas
+// for a moment, so a new size is only noted here and applied in loop(), right before the next frame is drawn.
+let sizeDirty = false;
+addEventListener('resize', () => { W = innerWidth; H = innerHeight; sizeDirty = true; layoutHome(); });
 
 let ftEma = 16, lastAdj = 0;
-function applyPR(v) { PR.cur = v; renderer.setPixelRatio(v); renderer.setSize(W, H, false); current && current.resize(); }
+function applyPR(v) { PR.cur = v; sizeDirty = true; }   // applied before the next frame (see sizeDirty)
 function loop(now) {
   requestAnimationFrame(loop);
   // 고주사율 화면: 120Hz는 60fps, 144Hz는 72fps로 그려 배터리·발열 절약 (90Hz 이하는 그대로)
   if (current && !current.frame && now - last < 10) return;
+  if (sizeDirty) { sizeDirty = false; renderer.setPixelRatio(PR.cur); renderer.setSize(W, H, false); current && current.resize(); }
   const raw = now - last, dt = clamp(raw / 1000, 0.001, 0.05); last = now;   // never step backwards or by zero (the stems divide by dt)
   runJobs(current ? 3 : 8);
   if (!current || current.frame) return;
