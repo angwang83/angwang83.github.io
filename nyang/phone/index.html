@@ -7,6 +7,8 @@
 <meta name="mobile-web-app-capable" content="yes">
 <meta name="apple-mobile-web-app-status-bar-style" content="black-translucent">
 <meta name="theme-color" content="#ff8a6b">
+<meta name="apple-mobile-web-app-title" content="냥냥 놀이터">
+<link rel="apple-touch-icon" href="home-icon.png">
 <title>냥냥 놀이터</title>
 <link rel="preconnect" href="https://fonts.googleapis.com">
 <link href="https://fonts.googleapis.com/css2?family=Jua&display=swap" rel="stylesheet">
@@ -125,6 +127,23 @@ h1{margin:0;white-space:nowrap;font-weight:400;font-size:clamp(32px,7vw,48px);li
 .nbox li+li{margin-top:7px}
 .nbox li b{font-weight:400;color:#e5603f}
 .nbox .btn{width:100%}
+/* iPad/iPhone in a browser tab: how to play without browser buttons */
+#a2hs{position:fixed;inset:0;z-index:15;background:rgba(40,12,4,.55);display:none;align-items:center;justify-content:center;padding:20px}
+#a2hs.show{display:flex}
+#a2hs .a2lead{margin:0 0 14px;font-size:15px;line-height:1.55}
+.a2steps{list-style:none;margin:0 0 14px;padding:0;counter-reset:a2}
+.a2steps li{position:relative;display:flex;align-items:center;gap:12px;padding:10px 12px;background:#ffe9df;border-radius:16px;font-size:16px;line-height:1.4;counter-increment:a2}
+.a2steps li+li{margin-top:10px}
+.a2steps li::before{content:counter(a2);position:absolute;left:-7px;top:-7px;width:22px;height:22px;border-radius:50%;background:#ff8a6b;color:#fff;font-size:13px;line-height:22px;text-align:center}
+.a2ic{flex:0 0 44px;height:44px;border-radius:12px;background:#fff;display:flex;align-items:center;justify-content:center;color:#2f7cf6}
+.a2ic.dark{color:#5a2b1c}
+.a2ic svg{width:26px;height:26px}
+.a2ic img{width:44px;height:44px;border-radius:11px}
+.a2steps b,.a2more b{font-weight:400;color:#e5603f}
+.a2steps small{display:block;font-size:13px;color:#9a6a58}
+.a2more{margin:0 0 16px;padding:10px 12px;border:2px dashed #ffd3c3;border-radius:16px;font-size:14px;line-height:1.55;color:#7a4a38}
+.a2more .a2h{display:block;color:#5a2b1c;font-size:15px;margin-bottom:2px}
+#a2hs .btn+.btn{margin-top:8px}
 /* first-run tutorial */
 #tut{position:fixed;inset:0;z-index:12;pointer-events:none;display:none}
 #tut.show{display:block}
@@ -295,6 +314,23 @@ html.back-right #hint{left:auto;right:calc(max(12px,var(--sa-right)) + 66px)}
     <b class="nt" id="noticeTitle">함께 놀기 전에 확인해 주세요</b>
     <ul><li>고양이 발톱에 화면이 긁힐 수 있어요. <b>보호 필름이나 케이스</b>를 쓰고, 기기는 바닥처럼 떨어지지 않는 곳에 눕혀 두세요.</li><li>놀 때는 <b>곁에서 지켜봐 주세요.</b> 기기가 떨어지거나, 고양이가 기기를 물어뜯지 않게요.</li><li>화면 속 사냥감은 잡을 수 없어요. 놀이가 끝나면 진짜 장난감을 한 번 잡게 해 주면 덜 답답해해요.</li></ul>
     <button class="btn primary" id="noticeOk">확인했어요</button>
+  </div>
+</div>
+<div id="a2hs" aria-hidden="true">
+  <div class="nbox" role="dialog" aria-modal="true" aria-labelledby="a2hsTitle">
+    <b class="nt" id="a2hsTitle">고양이가 잘못 눌러도 안전하게</b>
+    <p class="a2lead">브라우저 탭으로 놀면 고양이가 주소창이나 탭을 눌러 화면을 벗어날 수 있어요. <b style="font-weight:400;color:#e5603f">홈 화면에 추가</b>해서 열면 주소창 없이 꽉 찬 화면으로 놀 수 있어요.</p>
+    <ol class="a2steps">
+      <li><span class="a2ic" aria-hidden="true"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M8 10H6v11h12V10h-2"/><path d="M12 3v12"/><path d="M8 7l4-4 4 4"/></svg></span>
+        <span><b>공유 버튼</b>을 눌러요<small>주소창 옆이나 화면 아래에 있어요</small></span></li>
+      <li><span class="a2ic dark" aria-hidden="true"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><rect x="3" y="3" width="18" height="18" rx="4"/><path d="M12 8v8M8 12h8"/></svg></span>
+        <span><b>“홈 화면에 추가”</b>를 눌러요<small>안 보이면 목록을 아래로 내려 보세요</small></span></li>
+      <li><span class="a2ic" aria-hidden="true"><img src="home-icon.png" alt=""></span>
+        <span>홈 화면의 <b>냥냥 놀이터</b> 아이콘으로 열어요</span></li>
+    </ol>
+    <p class="a2more"><span class="a2h">더 단단히 잠그기</span>설정 → 손쉬운 사용 → <b>사용법 유도 접근</b>을 켜요. 놀이터를 연 뒤 홈 버튼(없으면 위쪽 버튼)을 빠르게 세 번 누르면 시작돼요. 고양이가 홈으로 나갈 수 없어요.</p>
+    <button class="btn primary" id="a2hsOk">알겠어요</button>
+    <button class="btn ghost" id="a2hsNever">다시 보지 않기</button>
   </div>
 </div>
 <div id="toast" role="status"></div>
@@ -4039,26 +4075,47 @@ const appleTouch = /iPad|iPhone|iPod/.test(navigator.userAgent) || (/Macintosh/.
 if ((appleTouch && !window.NyangAndroid) || /[?&]backright\b/.test(location.search)) document.documentElement.classList.add('back-right');
 
 // ---------------- fullscreen (browser only) ----------------
-// The Android app is fullscreen by itself. In a browser, fullscreen starts with the first tap and stays on
-// through home and toys; if the browser drops it, the next touch brings it back (Back leaves as usual).
-// iPad/iPhone Safari is never asked: there quick taps in fullscreen look like "typing on a fake keyboard",
-// so Safari warns and leaves fullscreen. A home-screen web app is fullscreen on its own instead.
+// Cats play this, so the browser's own buttons (address bar, tabs, back) must stay hidden: a stray paw on them
+// would leave the page. The Android app is fullscreen by itself. In a browser, fullscreen starts with the first
+// tap and stays on through home and toys; whenever it drops, the very next touch turns it back on.
+// iPad (Safari and Chrome are both WebKit): when touches in fullscreen look like typing, iPadOS shows a
+// "looks like you're typing" warning that a page cannot turn off. Fullscreen only ends if its Exit button is tapped
+// (or the screen is swiped down) - and then the next touch brings it back. A home-screen web app has no browser
+// buttons and no warning, and Guided Access locks the iPad to it, so iPad/iPhone tabs get that tip once a visit.
 const standalone = navigator.standalone === true || matchMedia('(display-mode: standalone), (display-mode: fullscreen)').matches;
 const FS = {
-  can: !window.NyangAndroid && !appleTouch && !standalone && !!document.documentElement.requestFullscreen,
+  el: document.documentElement,
+  can: false,
   want: false,
+  isOn: () => !!(document.fullscreenElement || document.webkitFullscreenElement),
   on() {
     if (!FS.can) return; FS.want = true;
-    if (!document.fullscreenElement) { try { document.documentElement.requestFullscreen({ navigationUI: 'hide' }).catch(() => {}); } catch (e) {} }
+    if (FS.isOn()) return;
+    try {
+      const p = FS.el.requestFullscreen ? FS.el.requestFullscreen({ navigationUI: 'hide' }) : FS.el.webkitRequestFullscreen();
+      if (p && p.catch) p.catch(() => {});
+    } catch (e) {}
   },
-  // Safari in a tab: say once per visit how to get fullscreen
+  // iPad/iPhone in a browser tab: once a visit (until "don't show again"), show how to play from the home screen
   tip() {
     if (!appleTouch || window.NyangAndroid || standalone) return;
-    try { if (sessionStorage.getItem('fsTip')) return; sessionStorage.setItem('fsTip', '1'); } catch (e) {}
-    toast('전체화면으로 놀려면 공유 버튼 → “홈 화면에 추가”를 누르고, 홈 화면 아이콘으로 열어 주세요.', 7000);
+    try { if (localStorage.getItem('a2hsHide') || sessionStorage.getItem('fsTip')) return; sessionStorage.setItem('fsTip', '1'); } catch (e) {}
+    const g = $('a2hs'); g.classList.add('show'); g.setAttribute('aria-hidden', 'false');
+  },
+  tipClose(never) {
+    if (never) { try { localStorage.setItem('a2hsHide', '1'); } catch (e) {} }
+    const g = $('a2hs'); g.classList.remove('show'); g.setAttribute('aria-hidden', 'true');
   },
 };
-if (FS.can) addEventListener('pointerup', e => { if (FS.want && !document.fullscreenElement && e.pointerType !== 'mouse') FS.on(); }, true);
+FS.can = !window.NyangAndroid && !standalone && !!(FS.el.requestFullscreen || FS.el.webkitRequestFullscreen);
+if (FS.can) {
+  const again = e => { if (FS.want && !FS.isOn() && e.pointerType !== 'mouse') FS.on(); };
+  addEventListener('pointerup', again, true);
+  addEventListener('touchend', again, true);   // older iPad Safari: touchend is the gesture it accepts
+}
+$('a2hsOk').onclick = () => FS.tipClose(false);
+$('a2hsNever').onclick = () => FS.tipClose(true);
+FS.tip();   // over the title screen, before the cat starts playing
 const backSide = () => document.documentElement.classList.contains('back-right') ? '오른쪽' : '왼쪽';
 const PRIVACY_URL = 'https://angwang83.github.io/nyang/privacy.html';
 

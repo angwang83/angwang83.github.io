@@ -4134,27 +4134,41 @@ let toastT = 0;
 function toast(msg, ms = 2600) { const t = $('toast'); t.textContent = msg; t.classList.add('show'); clearTimeout(toastT); toastT = setTimeout(() => t.classList.remove('show'), ms); }
 
 // ---------------- fullscreen (browser only) ----------------
-// The Android app is fullscreen by itself. In a browser, fullscreen starts with the first tap and stays on
-// through home and toys; if the browser drops it, the next touch brings it back (Back leaves as usual).
-// iPad/iPhone Safari is never asked: there quick taps in fullscreen look like "typing on a fake keyboard",
-// so Safari warns and leaves fullscreen. A home-screen web app is fullscreen on its own instead.
+// Cats play this, so the browser's own buttons (address bar, tabs, back) must stay hidden: a stray paw on them
+// would leave the page. The Android app is fullscreen by itself. In a browser, fullscreen starts with the first
+// tap and stays on through home and toys; whenever it drops, the very next touch turns it back on.
+// iPad (Safari and Chrome are both WebKit): when touches in fullscreen look like typing, iPadOS shows a
+// "looks like you're typing" warning that a page cannot turn off. Fullscreen only ends if its Exit button is tapped
+// (or the screen is swiped down) - and then the next touch brings it back. A home-screen web app has no browser
+// buttons and no warning, and Guided Access locks the iPad to it, so iPad/iPhone tabs get that tip once a visit.
 const appleTouch = /iPad|iPhone|iPod/.test(navigator.userAgent) || (/Macintosh/.test(navigator.userAgent) && navigator.maxTouchPoints > 0);
 const standalone = navigator.standalone === true || matchMedia('(display-mode: standalone), (display-mode: fullscreen)').matches;
 const FS = {
-  can: !window.NyangAndroid && !appleTouch && !standalone && !!document.documentElement.requestFullscreen,
+  el: document.documentElement,
+  can: false,
   want: false,
+  isOn: () => !!(document.fullscreenElement || document.webkitFullscreenElement),
   on() {
     if (!FS.can) return; FS.want = true;
-    if (!document.fullscreenElement) { try { document.documentElement.requestFullscreen({ navigationUI: 'hide' }).catch(() => {}); } catch (e) {} }
+    if (FS.isOn()) return;
+    try {
+      const p = FS.el.requestFullscreen ? FS.el.requestFullscreen({ navigationUI: 'hide' }) : FS.el.webkitRequestFullscreen();
+      if (p && p.catch) p.catch(() => {});
+    } catch (e) {}
   },
-  // Safari in a tab: say once per visit how to get fullscreen
+  // iPad/iPhone in a browser tab: once a visit, say how to lock the screen completely
   tip() {
     if (!appleTouch || window.NyangAndroid || standalone) return;
     try { if (sessionStorage.getItem('fsTip')) return; sessionStorage.setItem('fsTip', '1'); } catch (e) {}
-    toast('전체화면으로 놀려면 공유 버튼 → “홈 화면에 추가”를 누르고, 홈 화면 아이콘으로 열어 주세요.', 7000);
+    toast('고양이가 잘못 눌러도 화면이 안 바뀌게 하려면: 공유 → “홈 화면에 추가”로 만든 아이콘으로 열고, 설정 → 손쉬운 사용 → “사용법 유도 접근”을 켜 주세요.', 9000);
   },
 };
-if (FS.can) addEventListener('pointerup', e => { if (FS.want && !document.fullscreenElement && e.pointerType !== 'mouse') FS.on(); }, true);
+FS.can = !window.NyangAndroid && !standalone && !!(FS.el.requestFullscreen || FS.el.webkitRequestFullscreen);
+if (FS.can) {
+  const again = e => { if (FS.want && !FS.isOn() && e.pointerType !== 'mouse') FS.on(); };
+  addEventListener('pointerup', again, true);
+  addEventListener('touchend', again, true);   // older iPad Safari: touchend is the gesture it accepts
+}
 
 // ---------------- guardian check: outside links sit behind a small sum (cats can't do maths) ----------------
 const Gate = {
